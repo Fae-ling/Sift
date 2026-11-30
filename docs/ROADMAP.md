@@ -36,6 +36,21 @@ Sources are listed at the end.
 
 ## Next
 
+### Unattended culling and grading
+Built: Match colour (one edited anchor per scene, copied to the scene through sidecars,
+brightness evened out, a sample scene first, undo per run). Next, in order:
+- **Blind exam.** Suggestions hidden on half of a new shoot; after the photographer culls
+  that half, one trust number per shoot (agreement, and how many keepers it would have
+  rejected), kept over time. Builds on Re-estimate.
+- **Walk-away run.** A folder in, then import, ultrafast cull, suggestions, an optional
+  overnight Claude read through the Batch API and colour matching, unattended; picks
+  marked as proposals and a journal of what was done and which frames it is unsure of.
+- **Delivery ratios per style**, learned from past projects, so the number of suggested
+  picks matches what the photographer actually delivers.
+- **Driving Sift from Claude** (an MCP server over the same IPC surface), and checking
+  whether Capture One reads the sidecars' ratings and develop settings.
+
+
 ### Calibration on real shoots
 Every threshold in `scoring.ts` was chosen from first principles and synthetic tests.
 An opt-in local export (per frame: measurements, suggestion, decision; no images) and a

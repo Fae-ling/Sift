@@ -31,6 +31,7 @@ reloads it without saving back (`reloadChanged`).
 | People | `views/People.tsx` | The people of the shoot: naming, key people, joining duplicates, coverage |
 | 3 Cull | `views/Cull.tsx` | Decide per moment: ultrafast cull, filters, compare, undo, style, balance, teaching emotions on faces, scene chapters, Cull with Claude |
 | 4 Story | `views/Story.tsx` | Sequence picks, chapter coverage, "Your eye", picture editor's opinion |
+| Match colour | `views/Match.tsx` | One anchor per scene, edited in Lightroom, copied to the scene's picks with brightness evened out (`analysis/match.ts`, `src/main/develop.ts`); one scene as a sample first; undo per run |
 | 5 Hand off | `views/Export.tsx` | Ratings and labels to XMP; copy picks |
 | Workshop: overview | `views/Workshop.tsx` | Everything learned at a glance; re-estimate all projects |
 | Workshop: your eye, gestures, words, mistakes and reasons, Claude | `views/Workshop.tsx` | Look through what was learned; remove it or switch it off |
@@ -51,6 +52,7 @@ reloads it without saving back (`reloadChanged`).
 │ analysis/     everything measured (table below)          │      │           settings           │
 │ knowledge/    Learn library                              │      │ ingest    ExifTool, previews │
 │ components/   Thumb, Scopes, cost helpers                │      │ exporter  XMP, copies, masks │
+│                                                          │      │ develop   develop settings   │
 └───────────────────────────────────────────────────────────┘      │ ai        Claude API         │
                                                                    └──────────────────────────────┘
 ```
@@ -95,6 +97,7 @@ the app in `out/renderer/mediapipe`.
 | --- | --- |
 | `projects/<id>/project.json` (+ `.bak.json`) | Brief, story plan, decisions, advice. Small, rewritten often; scores are recomputed on open |
 | `projects/<id>/cache/` | Preview (1600 px) and thumbnail per shot |
+| `projects/<id>/match-backups/<run>/` | Copies of the sidecars a colour-matching run changed, and its manifest; removed when the run is undone |
 | `projects/<id>/analysis.json` | Measurements of every frame, rewritten only when they change |
 | `projects/style-<id>/cache/` | Sample thumbnails of a shoot style |
 | `projects/look/` | Scratch previews for the look extractor |
