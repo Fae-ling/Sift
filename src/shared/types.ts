@@ -380,6 +380,28 @@ export interface Project {
   people?: Person[]
   /** Re-estimates of this project over time. */
   estimates?: Estimate[]
+  /** Series colour matching: chosen anchors, the master look, and the runs written to sidecars. */
+  colourMatch?: ColourMatch
+}
+
+/** One run of colour matching written into sidecars; it can be undone as a whole. */
+export interface MatchRun {
+  id: string
+  at: number
+  sceneIds: number[]
+  /** RAW files whose sidecars the run wrote. */
+  paths: string[]
+  /** The first run of a project is a sample: one scene, to check in Lightroom before the rest. */
+  sample: boolean
+  undone?: boolean
+}
+
+export interface ColourMatch {
+  /** The anchor chosen by hand for a scene (scene id to shot id); otherwise the app picks one. */
+  anchors: Record<number, string>
+  /** RAW file whose edit is the master look for scenes whose anchor is not edited. */
+  master: string | null
+  runs: MatchRun[]
 }
 
 export interface ProjectSummary {
@@ -429,6 +451,29 @@ export interface XmpItem {
   label: string | null
 }
 
+/** What Lightroom already holds for a photo, as read from its sidecar. */
+export interface DevelopInfo {
+  path: string
+  /** The sidecar carries develop settings (someone edited the photo and saved them to the file). */
+  edited: boolean
+  exposure: number | null
+  whiteBalance: string | null
+  temperature: number | null
+  tint: number | null
+}
+
+/** One sidecar to write, as the main process carries it out. */
+export interface MatchJob {
+  /** The RAW whose sidecar is written. */
+  path: string
+  /** Copy the develop settings of this RAW's sidecar (null: write the exposure only). */
+  from: string | null
+  /** Leave white balance as shot instead of copying it (a master look from another scene's light). */
+  keepWhiteBalance: boolean
+  /** The exposure to write, in stops. */
+  exposure: number
+}
+
 export interface ExportResult {
   written: number
   failed: { path: string; error: string }[]
@@ -460,6 +505,15 @@ export interface StudioApi {
   extract(projectId: string, shotId: string, path: string): Promise<ExtractResult>
   savePreview(projectId: string, shotId: string, preview: ArrayBuffer, thumb: ArrayBuffer): Promise<void>
   exportXmp(items: XmpItem[]): Promise<ExportResult>
+  /** Series colour matching: develop settings in XMP sidecars. */
+  develop: {
+    /** What each RAW's sidecar holds of Lightroom's develop settings. */
+    read(paths: string[]): Promise<DevelopInfo[]>
+    /** Writes the jobs, backing up every sidecar first. */
+    apply(projectId: string, runId: string, jobs: MatchJob[]): Promise<ExportResult>
+    /** Puts back every sidecar a run changed. */
+    undo(projectId: string, runId: string): Promise<ExportResult>
+  }
   copySelects(paths: string[], dest: string): Promise<ExportResult>
   reveal(path: string): Promise<void>
   /** Named stores of what the app has learned (emotions, ...), opaque to the main process. */

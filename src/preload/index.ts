@@ -28,6 +28,7 @@ const api: StudioApi = {
   extract: call('extract'),
   savePreview: call('savePreview'),
   exportXmp: call('exportXmp'),
+  develop: { read: call('develop:read'), apply: call('develop:apply'), undo: call('develop:undo') },
   copySelects: call('copySelects'),
   reveal: call('reveal'),
   data: { get: call('data:get'), save: call('data:save') },

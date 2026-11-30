@@ -2,10 +2,11 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } fro
 import { join } from 'node:path'
 import { existsSync, renameSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { TuneRequest, AtmosphereRequest, DevelopStyleRequest, NameFacesRequest, EssenceRequest, Learned, Project, ReadRequest, StoryRequest, XmpItem } from '@shared/types'
+import type { TuneRequest, AtmosphereRequest, DevelopStyleRequest, NameFacesRequest, EssenceRequest, Learned, Project, ReadRequest, StoryRequest, XmpItem, MatchJob } from '@shared/types'
 import { atmosphere, developStyle, nameFaces, narrativeRead, storyAdvice, styleEssence, tuneLearning } from './ai'
 import { promises as fs } from 'node:fs'
 import { copySelects, exportXmp, readRatings, saveFiles } from './exporter'
+import { applyMatch, readDevelop, undoMatch } from './develop'
 import { exiftool, extractPreview, savePreview, scanFolder } from './ingest'
 import { appVersion, backupTo, checkForUpdate, downloadAndInstall, installFromFile, listSafetyBackups, restoreFrom, restoreSafetyBackup, safetyBackup, setUpdateToken, startAutoBackup } from './updater'
 import {
@@ -24,6 +25,8 @@ import {
   removeStyleSamples,
   saveLearned,
   resolveMediaPath,
+  matchBackups,
+  safeId,
   saveProject,
   setSettings
 } from './store'
@@ -176,6 +179,9 @@ function registerIpc(): void {
     savePreview(projectId, shotId, preview, thumb)
   )
   handle('exportXmp', (items: XmpItem[]) => exportXmp(items))
+  handle('develop:read', (paths: string[]) => readDevelop(exiftool, paths))
+  handle('develop:apply', (projectId: string, runId: string, jobs: MatchJob[]) => applyMatch(exiftool, matchBackups(projectId), safeId(runId), jobs))
+  handle('develop:undo', (projectId: string, runId: string) => undoMatch(exiftool, matchBackups(projectId), runId))
   handle('copySelects', (paths: string[], dest: string) => copySelects(paths, dest))
   handle('reveal', (path: string) => shell.showItemInFolder(path))
   handle('data:get', (name: string) => getData(name))

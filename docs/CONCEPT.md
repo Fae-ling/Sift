@@ -120,6 +120,9 @@ app afterwards.
 ## What it does not do
 
 - It does not change photographs. Decisions travel to Lightroom as ratings and labels.
+  Match colour writes develop settings into the XMP sidecars (never the RAW files), the
+  same instructions Lightroom saves itself; they stay editable sliders, and every run can
+  be undone.
 - It does not decide. Suggestions are proposals; the photographer's choice always wins,
   and frames of must-have chapters and hidden gems are never rejected on the app's say-so.
 - It does not upload anything unless a Claude button is pressed.

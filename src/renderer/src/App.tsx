@@ -10,6 +10,7 @@ import { Guide } from './views/Guide'
 import { Import } from './views/Import'
 import { Learn } from './views/Learn'
 import { Look } from './views/Look'
+import { Match } from './views/Match'
 import { People } from './views/People'
 import { Profiles } from './views/Profiles'
 import { Projects } from './views/Projects'
@@ -27,6 +28,7 @@ const STEPS: Item[] = [
   { view: 'people', label: 'People', icon: 'people', hint: 'Who is in the shoot, and who matters most' },
   { view: 'cull', label: 'Cull', icon: 'cull', hint: 'Choose the keepers' },
   { view: 'story', label: 'Story', icon: 'story', hint: 'Sequence the picks' },
+  { view: 'match', label: 'Match colour', icon: 'look', hint: 'Make each scene look like one series' },
   { view: 'export', label: 'Hand off', icon: 'handoff', hint: 'Send ratings to Lightroom' }
 ]
 
@@ -128,7 +130,8 @@ function StudioApp(): React.JSX.Element {
     import: shots.length > 0 && shots.every((s) => s.analysis || s.error),
     people: (project?.people ?? []).some((p) => p.key),
     cull: shots.length > 0 && undecided === 0,
-    story: (project?.storyOrder.length ?? 0) > 0
+    story: (project?.storyOrder.length ?? 0) > 0,
+    match: (project?.colourMatch?.runs ?? []).some((r) => !r.undone && !r.sample)
   }
 
   return (
@@ -189,6 +192,7 @@ function StudioApp(): React.JSX.Element {
         {project && view === 'people' && <People />}
         {project && view === 'cull' && <Cull />}
         {project && view === 'story' && <Story />}
+        {project && view === 'match' && <Match />}
         {project && view === 'export' && <Export />}
       </main>
       {!settings.guide.done && <Guide />}

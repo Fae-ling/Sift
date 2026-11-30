@@ -7,6 +7,8 @@ export const projectsRoot = (): string => join(app.getPath('userData'), 'project
 const projectDir = (id: string): string => join(projectsRoot(), safeId(id))
 export const cacheDir = (id: string): string => join(projectDir(id), 'cache')
 export const tmpDir = (id: string): string => join(projectDir(id), 'tmp')
+/** Copies of sidecars taken before colour matching wrote into them, one folder per run. */
+export const matchBackups = (id: string): string => join(projectDir(id), 'match-backups')
 
 /** Ids become folder and file names, so they must not be able to escape the root. */
 export function safeId(id: string): string {

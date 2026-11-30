@@ -35,6 +35,7 @@ cannot do yet. The short version is in the [README](../README.md); how it is bui
 | **Cull with Claude** | The editor's read, now aware of the chosen profile as well as the brief and story plan. | optional |
 | **Story** | Your picks as a sequence: coverage by chapter and shot type, gaps, reordering. **Your eye** compares your decisions with the suggestions and can tune the balance to your taste. Optionally asks Claude for a picture editor's sequence. | optional, cents |
 | **Look extractor** | Open a finished photo in almost any format; get its tone curve, shadow/midtone/highlight tints and saturation as a `.cube` LUT or a Lightroom preset. Add one of your unedited frames for a measured match and a preview. Claude can then shape the look so its atmosphere carries the concept of the shoot. | free; shaping optional |
+| **Match colour** | Makes each scene look like one series. Edit one frame per scene (the anchor) in Lightroom and save its metadata to file; Sift copies that edit to the scene's other picks through their XMP sidecars, white balance included, and evens out brightness where the camera exposed frames differently (measured from the camera settings and the preview, gentle, capped at 1.5 stops). A master look can cover scenes whose anchor is not edited, with white balance left as shot. Crops, masks, healing and geometry are never copied; picks you edited yourself are never overwritten; frames where the light seems to have changed are flagged, not corrected. One scene is written first as a sample; every run backs up the sidecars it changes and can be undone. | free |
 | **Hand off** | Writes star ratings and colour labels to XMP sidecars that Lightroom Classic reads. | free |
 | **Learn** | 27 short articles on culling, photo editing, colour, graphic design and video, each with further reading. | free |
 
@@ -91,5 +92,9 @@ updated in place, never replaced.
 - The look extractor matches overall tone and colour balance, not individual colours, and
   it is only as good as the pairing: use an unedited frame from light similar to the
   reference. The Lightroom preset has not been tested in Lightroom yet.
+- Match colour has been tested against sidecars written by exiftool, not yet inside
+  Lightroom; check the sample scene there before matching the rest. Brightness is read
+  from the camera's preview, so a cloud passing between frames shot with the same settings
+  is not corrected (same settings in one scene are trusted to mean same exposure).
 - Automated tests use a Fujifilm `.RAF` and JPEGs; Sony `.ARW` has been used by hand on real
   shoots but is not part of the automated tests. Colour labels rely on Lightroom's default label names.
