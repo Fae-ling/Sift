@@ -9,6 +9,7 @@
 // agrees with itself and would flatter whoever made it. Choices made with no suggestion
 // shown are counted apart for Sift: they are the only ones it cannot have influenced.
 import type { Shot } from '@shared/types'
+import { finalDecision } from './outcome'
 
 /** Sift's suggestion as shown; Claude's proposals through the connection; the in-app Claude read; Claude's side-by-side choice in close calls. */
 export type Judge = 'sift' | 'claude' | 'read' | 'compare'
@@ -123,7 +124,8 @@ export function scorecardOf(shots: Shot[], at = Date.now()): Scorecard {
   const unprompted = emptyTally()
   const misses: ClaudeMiss[] = []
   for (const s of hand) {
-    const keep = s.decision === 'pick'
+    // Judged against the photographer's final word: a later correction in Lightroom counts.
+    const keep = finalDecision(s) === 'pick'
     for (const j of JUDGES) {
       const call = callOf(s, j)
       if (call !== undefined) count((frames[j] ??= emptyTally()), keep, call)
@@ -141,14 +143,14 @@ export function scorecardOf(shots: Shot[], at = Date.now()): Scorecard {
   const keeping = { moments: 0, kept: 0, twice: 0 }
   for (const stack of stacks.values()) {
     if (stack.some((s) => s.decision !== null)) {
-      const picks = stack.filter((s) => s.decision === 'pick').length
+      const picks = stack.filter((s) => finalDecision(s) === 'pick').length
       keeping.moments++
       if (picks) keeping.kept++
       if (picks >= 2) keeping.twice++
     }
     const decided = stack.filter(byHand)
     if (!decided.length) continue
-    const keep = stack.some((s) => s.decision === 'pick')
+    const keep = stack.some((s) => finalDecision(s) === 'pick')
     for (const j of JUDGES) {
       const calls = stack.map((s) => callOf(s, j)).filter((c) => c !== undefined)
       if (calls.length) count((moments[j] ??= emptyTally()), keep, calls.includes(true))

@@ -101,10 +101,16 @@ it has learned from, how often the rules alone agree with them, how often the bl
 does, how much say the learned taste currently has, and its strongest tendencies in
 words. In Cull, each frame shows a "Your taste" meter with the measurements that moved it.
 
+**What happened after the cull** (`analysis/outcome.ts`). At hand-off Sift keeps what it
+wrote to each sidecar. After the Lightroom edit (Metadata → Save Metadata to Files), *Learn
+from my Lightroom edit* on the Hand off page reads the sidecars back: a pick rated 3 stars or
+more, above what Sift wrote, is confirmed; a pick labelled Red is dropped; a reject rated or
+labelled Green is rescued. Confirmed picks and frames in the story sequence count double
+(unless the story holds nearly every pick); a drop or a rescue is learned as the decision, at
+double weight, and the scorecard judges against it.
+
 ## Possible next steps
 
-- *Learn from the final delivery.* Frames that survive to hand-off and the story
-  sequence are stronger evidence than first-pass picks; weight them higher.
 - *Learn from the client.* Import the list of images a client favourited or ordered in
   the gallery service, as a separate signal ("what the couple loved").
 - *Per-profile taste.* With enough data, fit a small adjustment per culling profile, so

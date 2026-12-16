@@ -74,6 +74,9 @@ function source(studio: () => BrowserWindow | null, changed: (name: string) => v
       const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
       if (response !== 0) return null
       const r = await exportXmp(items)
+      // Kept with the shoot, so a later read-back can tell the photographer's Lightroom changes from Sift's own.
+      const failed = new Set(r.failed.map((f) => f.path))
+      await ask(studio, { kind: 'act', action: { do: 'sent', projectId: project.id, items: items.filter((i) => !failed.has(i.path)) } }).catch(() => null)
       return { written: r.written, failed: r.failed.length, why: r.failed[0]?.error }
     },
     // Opening a large shoot scores it again, which can take a while.
