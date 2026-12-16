@@ -29,7 +29,11 @@ Store install's own copy, if there is one), keeping the previous file as
 *Copy the setup for other apps* gives the same entry for Claude Code or other MCP clients.
 
 The tools: `list_shoots`, `shoot_overview`, `list_frames`, `view_frames` (thumbnails, or
-previews scaled to 1568 px) and `propose`. Scores exist only while the shoot is open in
+previews scaled to 1568 px) and `propose`. Claude can also start work in the window, as the
+photographer could with the same buttons: `open_shoot`, `import_folder` (a new shoot in one of
+your styles, or more photos into an existing one; it runs in the background), `reestimate`
+(the trust check against your decisions, with missed moments and doubted picks) and
+`progress`. None of these runs while an import is under way. Scores exist only while the shoot is open in
 Sift; otherwise Claude sees the stored suggestions and decisions without them. Proposals to
 the open shoot go through the window, so they never overwrite unsaved work; proposals to a
 closed shoot are written to its project file. Claude never sets a decision, rating or

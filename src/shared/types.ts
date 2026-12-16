@@ -454,7 +454,17 @@ export interface ClaudeLinkStatus {
 }
 
 /** A question the main process asks the studio window on Claude's behalf. */
-export type ClaudeAsk = { id: number; kind: 'frames'; projectId: string } | { id: number; kind: 'mark'; projectId: string; marks: ClaudeMarkInput[] }
+export type ClaudeAsk =
+  | { id: number; kind: 'frames'; projectId: string }
+  | { id: number; kind: 'mark'; projectId: string; marks: ClaudeMarkInput[] }
+  | { id: number; kind: 'act'; action: ClaudeAction }
+
+/** Work Claude can start in the studio window. Each answers with a summary, or { error }. */
+export type ClaudeAction =
+  | { do: 'open'; projectId: string }
+  | { do: 'import'; folder: string; name?: string; style?: string; projectId?: string }
+  | { do: 'reestimate'; projectId: string }
+  | { do: 'progress' }
 
 export interface UpdateStatus {
   current: string

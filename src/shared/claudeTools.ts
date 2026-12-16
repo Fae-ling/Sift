@@ -82,10 +82,46 @@ export const CLAUDE_TOOLS: ToolDef[] = [
   }
 ]
 
+CLAUDE_TOOLS.push(
+  {
+    name: 'open_shoot',
+    description:
+      "Opens a shoot in Sift's window, so its frames get scores and the photographer sees it. The window leaves the shoot that was open (its decisions are kept). Not while an import is running.",
+    inputSchema: { type: 'object', properties: { shoot }, required: ['shoot'] }
+  },
+  {
+    name: 'import_folder',
+    description:
+      "Imports a folder of photos (and its subfolders) into a new shoot, or adds it to an existing one, and opens it. Sift reads each frame on this computer: faces, eyes, focus, exposure, scenes and bursts. It runs in the background; call progress until it is done, then work through the shoot. Originals are never changed.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: 'The full path of the folder on this computer, as the photographer gave it.' },
+        name: { type: 'string', description: 'Name for a new shoot. Default: the folder name.' },
+        style: { type: 'string', description: "One of the photographer's shoot styles by name (progress lists them); it sets the genre and story plan." },
+        shoot: { type: 'string', description: 'Add to this existing shoot instead of making a new one.' }
+      },
+      required: ['folder']
+    }
+  },
+  {
+    name: 'reestimate',
+    description:
+      "Scores a culled shoot again with everything Sift knows today, and compares with the photographer's decisions: how often Sift's keeper is a frame they kept, then and now; moments where nothing was kept that Sift would now put forward; and kept frames it would now advise against. Opens the shoot. Needs some decisions.",
+    inputSchema: { type: 'object', properties: { shoot }, required: ['shoot'] }
+  },
+  {
+    name: 'progress',
+    description: "What Sift is doing now: the open shoot, an import's progress, the closer read of likely keepers, and the photographer's shoot styles.",
+    inputSchema: { type: 'object', properties: {} }
+  }
+)
+
 export const CLAUDE_INSTRUCTIONS =
   'Sift is a photographer\'s culling app. You help cull a shoot: look scene by scene and burst by burst, keep the strongest frame of each moment, ' +
   "and propose picks and rejects with a short reason each. Your proposals never replace the photographer's own decisions. Sift's own suggestions and scores " +
-  'come from on-device face, eye, focus and exposure checks and a model of this photographer\'s taste: use them as a guide, and trust your eye on expression and story.'
+  'come from on-device face, eye, focus and exposure checks and a model of this photographer\'s taste: use them as a guide, and trust your eye on expression and story. ' +
+  'Open a shoot before judging it, so that scores are available; opening, importing and re-estimating change what the photographer sees, so say what you are about to do.'
 
 /** An MCP tool result. */
 export interface ToolResult {

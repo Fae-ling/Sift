@@ -1,4 +1,4 @@
-import type { ClaudeMarkInput, Project, ProjectSummary, Shot } from '@shared/types'
+import type { ClaudeAction, ClaudeMarkInput, Project, ProjectSummary, Shot } from '@shared/types'
 import type { ToolResult } from '@shared/claudeTools'
 
 /** What the tools need from the app; the main process gives the real thing, tests a fake. */
@@ -11,6 +11,8 @@ export interface ClaudeSource {
   image(projectId: string, shotId: string, size: 'small' | 'large'): Promise<Buffer | null>
   /** Records proposals; returns how many frames changed. */
   propose(projectId: string, marks: ClaudeMarkInput[]): Promise<number>
+  /** Starts work in the studio window; null when there is no window to do it. */
+  act(action: ClaudeAction): Promise<unknown>
 }
 
 const text = (value: unknown): ToolResult => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] })
@@ -113,6 +115,14 @@ const SHOW: Record<string, (s: Shot) => boolean> = {
 
 type Args = Record<string, unknown>
 
+/** What the window answered: a summary, or why it could not. */
+function acted(answer: unknown): ToolResult {
+  if (answer === null || answer === undefined) throw new ToolError("Sift's window is not open or did not answer.")
+  const error = (answer as { error?: unknown }).error
+  if (typeof error === 'string') throw new ToolError(error)
+  return text(answer)
+}
+
 async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolResult> {
   switch (name) {
     case 'list_shoots': {
@@ -167,6 +177,23 @@ async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolRes
       const changed = await src.propose(id, input)
       return text(`${changed} proposal${changed === 1 ? '' : 's'} recorded in "${shootName}". The photographer sees them in Sift and decides.`)
     }
+    case 'open_shoot': {
+      const { id } = await findShoot(src, args.shoot)
+      return acted(await src.act({ do: 'open', projectId: id }))
+    }
+    case 'import_folder': {
+      const folder = str(args.folder, 'folder')
+      const projectId = args.shoot ? (await findShoot(src, args.shoot)).id : undefined
+      const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim().slice(0, 120) : undefined
+      const style = typeof args.style === 'string' && args.style.trim() ? args.style.trim() : undefined
+      return acted(await src.act({ do: 'import', folder, name, style, projectId }))
+    }
+    case 'reestimate': {
+      const { id } = await findShoot(src, args.shoot)
+      return acted(await src.act({ do: 'reestimate', projectId: id }))
+    }
+    case 'progress':
+      return acted(await src.act({ do: 'progress' }))
     default:
       throw new ToolError(`Unknown tool: ${name}`)
   }

@@ -4,6 +4,7 @@ import {
   IMAGE_EXTENSIONS,
   styleCacheId,
   type Analysis,
+  type ClaudeAction,
   type ClaudeAsk,
   type Estimate,
   type Person,
@@ -162,7 +163,7 @@ interface State {
   acceptSuggestions(ids?: string[]): void
   /** Turns Claude's proposals into decisions where nothing is decided yet. */
   acceptClaude(ids?: string[]): void
-  /** Answers what Claude asked through the Claude connection. */
+  /** Answers what Claude asked through the Claude connection (a promise for work it starts). */
   answerClaude(ask: ClaudeAsk): unknown
   importFolder(folder: string): Promise<void>
   cancelIngest(): void
@@ -656,6 +657,74 @@ async function learn(get: Get, set: Set, styleId: string, source: Style['sources
   rescore(get)
 }
 
+/** Opens a shoot for Claude, unless it is open already; never while an import runs. */
+async function openFor(get: Get, projectId: string): Promise<Project> {
+  if (get().ingest.running) throw new Error('An import is running in Sift; wait for it to finish (see progress).')
+  if (get().project?.id !== projectId) {
+    if (get().project) get().closeProject()
+    await get().openProject(projectId)
+  }
+  return get().project!
+}
+
+const fileNames = (project: Project, ids: string[]): string[] => ids.slice(0, 40).map((id) => project.shots.find((s) => s.id === id)?.name ?? id)
+
+/** Work Claude starts through the Claude connection: what the photographer could do with the same buttons. */
+async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
+  switch (action.do) {
+    case 'progress': {
+      const { project, ingest, deep, learned } = get()
+      return {
+        open: project ? { id: project.id, name: project.name, frames: project.shots.length } : null,
+        import: ingest.running || ingest.total ? { running: ingest.running, done: ingest.done, total: ingest.total, failed: ingest.failed } : null,
+        closerRead: deep.running ? { done: deep.done, total: deep.total } : null,
+        styles: learned.styles.map((s) => s.name)
+      }
+    }
+    case 'open': {
+      const project = await openFor(get, action.projectId)
+      return { opened: project.name, frames: project.shots.length, picked: project.shots.filter((s) => s.decision === 'pick').length }
+    }
+    case 'reestimate': {
+      await openFor(get, action.projectId)
+      const estimate = get().reestimate()
+      if (!estimate) throw new Error('Nothing is decided in this shoot yet, so there is nothing to compare with.')
+      const project = get().project!
+      const relook = get().relook
+      return {
+        decidedFrames: estimate.frames,
+        moments: estimate.moments,
+        agreementThen: estimate.then,
+        agreementNow: estimate.now,
+        missed: fileNames(project, relook?.missed ?? []),
+        doubted: fileNames(project, relook?.doubted ?? []),
+        note: "agreement is the share of moments where Sift's keeper is a frame the photographer kept. The photographer sees these under More filters, Another look."
+      }
+    }
+    case 'import': {
+      if (get().ingest.running) throw new Error('An import is already running in Sift (see progress).')
+      const files = await window.studio.scan(action.folder).catch(() => {
+        throw new Error(`Sift could not read the folder ${action.folder}.`)
+      })
+      if (!files.length) throw new Error(`No photos found in ${action.folder} or its subfolders.`)
+      if (action.projectId) await openFor(get, action.projectId)
+      else {
+        const styles = get().learned.styles
+        const style = action.style ? styles.find((s) => s.name.toLowerCase() === action.style!.toLowerCase()) : undefined
+        if (action.style && !style) throw new Error(`No shoot style called "${action.style}". The styles are: ${styles.map((s) => s.name).join(', ') || 'none yet'}.`)
+        if (get().project) get().closeProject()
+        const name = action.name ?? action.folder.split(/[\\/]/).filter(Boolean).pop() ?? 'New shoot'
+        await get().createProject(name, style?.id ?? '')
+      }
+      const project = get().project!
+      get().setView('import')
+      // Runs on in the background; Claude follows it with progress.
+      void get().importFolder(action.folder).catch((err: Error) => get().notify(err.message))
+      return { shoot: project.name, id: project.id, photos: files.length, started: true }
+    }
+  }
+}
+
 export const useStore = create<State>((set, get) => ({
   view: 'projects',
   summaries: [],
@@ -934,6 +1003,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   answerClaude: (ask) => {
+    if (ask.kind === 'act') return claudeAct(get, ask.action).catch((err: Error) => ({ error: err.message }))
     const project = get().project
     if (!project || project.id !== ask.projectId) return null
     if (ask.kind === 'frames') return project.shots.map(({ analysis: _a, ...rest }) => rest)
