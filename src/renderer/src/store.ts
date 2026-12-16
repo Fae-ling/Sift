@@ -21,6 +21,7 @@ import {
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
 import { applyMarks, briefCheck } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
+import { scorecardOf, totalOf, sayTally } from './analysis/scorecard'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
 import { deriveLook, lookStats } from './analysis/look'
@@ -726,11 +727,24 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
       return briefCheck(await shootFor(get, action.projectId))
     case 'taste': {
       // What the editor's read is told before every read, plus the taste model's own self-check.
-      const { taste, project } = get()
+      const { taste, project, tasteData } = get()
       const report = taste?.report
       const pct = (x: number): number => Math.round(x * 100)
+      const card = totalOf(Object.values(tasteData.cards ?? {}))
+      const judged = (t: typeof card.frames.sift, m: typeof card.moments.sift) => (t ? { frames: sayTally(t), moments: m ? sayTally(m) : 'no data' } : 'no data yet')
       return {
         openShoot: project?.name ?? null,
+        scorecard: card.hand
+          ? {
+              about: `How often each judge made the photographer's own call, over ${card.hand} decisions made by hand in all shoots (accepted suggestions and proposals are left out). 'foundYourKeepers': of the frames they kept, how many the judge said to keep. 'ofItsKeepsYouKept': of the judge's keep calls, how many they kept. 'moments' asks the same per burst: kept something or nothing.`,
+              yourProposals: judged(card.frames.claude, card.moments.claude),
+              siftSuggestions: judged(card.frames.sift, card.moments.sift),
+              siftWithNothingShown: card.siftUnprompted ? sayTally(card.siftUnprompted) : 'no data yet',
+              inAppReads: judged(card.frames.read, card.moments.read),
+              yourUnsureProposals: card.claudeUnsure,
+              whereYouWereOverruled: card.claudeMisses.map((m) => `${m.frame}: you proposed ${m.proposed === 'pick' ? 'keeping' : 'rejecting'} it${m.note ? ` ("${m.note}")` : ''}; they ${m.proposed === 'pick' ? 'rejected' : 'kept'} it`)
+            }
+          : 'No decisions made by hand yet.',
         tasteModel: report
           ? {
               say: `${pct(taste.trust)}% of each suggestion comes from the learned model (at most 80%)`,
@@ -1039,9 +1053,9 @@ export const useStore = create<State>((set, get) => ({
       shots: p.shots.map((s) => {
         if (!applies(s) || !s.claude) return s
         count++
-        const { claude, ...rest } = s
         // Accepted, not chosen by hand: it teaches the taste model as little as an accepted suggestion.
-        return { ...rest, decision: claude.decision, decidedBy: 'accepted' as const, suggestedThen: s.suggestion, blind: undefined }
+        // The proposal stays on the frame, so how often Claude was right can be counted.
+        return { ...s, decision: s.claude.decision, decidedBy: 'accepted' as const, suggestedThen: s.suggestion, blind: undefined }
       })
     }))
     noteDecisions(get, count)
@@ -1365,7 +1379,11 @@ export const useStore = create<State>((set, get) => ({
       // The open project's examples replace its earlier ones, so a change of mind is learned too.
       if (examples.length) projects[project.id] = { genre: project.genre, updatedAt: Date.now(), examples }
       else delete projects[project.id]
-      learning = trimmed({ ...learning, projects })
+      const cards = { ...(learning.cards ?? {}) }
+      const card = scorecardOf(project.shots)
+      if (card.hand) cards[project.id] = card
+      else delete cards[project.id]
+      learning = trimmed({ ...learning, projects, cards })
     }
     // What this project's decisions say about each emotion is folded into its style.
     const styleId = project?.styleIds[0]
@@ -1643,10 +1661,12 @@ export const useStore = create<State>((set, get) => ({
     const data = get().tasteData
     const projects = { ...data.projects }
     delete projects[projectId]
+    const cards = { ...(data.cards ?? {}) }
+    delete cards[projectId]
     const k = get().knowledge
     const ledger = { projects: { ...k.ledger.projects } }
     delete ledger.projects[projectId]
-    set({ tasteData: { ...data, projects } })
+    set({ tasteData: { ...data, projects, cards } })
     setKnowledge(set, { ...k, ledger })
     get().relearn()
   },
@@ -2021,7 +2041,7 @@ export const useStore = create<State>((set, get) => ({
     set({ estimating: { running: true, done: 0, total: list.length * 2 } })
     try {
       // First pass: everything every project's decisions can teach, measured as the app measures today.
-      let learning = { ...get().tasteData, projects: {} as LearningData['projects'] }
+      let learning: LearningData = { ...get().tasteData, projects: {}, cards: {} }
       let knowledge = get().knowledge
       let learned = get().learned
       for (const [i, summary] of list.entries()) {
@@ -2029,6 +2049,8 @@ export const useStore = create<State>((set, get) => ({
         const scored = scoreAndSuggest(p.shots, scoring(p, learned))
         const examples = examplesOf(scored)
         if (examples.length) learning.projects[p.id] = { genre: p.genre, updatedAt: p.updatedAt, examples }
+        const card = scorecardOf(p.shots, p.updatedAt)
+        if (card.hand) learning.cards = { ...(learning.cards ?? {}), [p.id]: card }
         knowledge = absorb(knowledge, p.id, scored, p.styleIds?.[0] ?? '')
         setKnowledge(set, knowledge, false)
         const styleId = p.styleIds?.[0]
@@ -2077,7 +2099,7 @@ export function visibleShots(shots: Shot[], filter: Filter, relook?: Relook | nu
     case 'claude':
       return shots.filter((s) => s.claude)
     case 'unsure':
-      return shots.filter((s) => s.claude?.unsure)
+      return shots.filter((s) => s.claude?.unsure && s.decision === null)
     case 'suggested':
       return shots.filter((s) => s.suggestion === 'pick' || s.decision === 'pick')
     case 'undecided':

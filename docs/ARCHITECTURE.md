@@ -82,6 +82,7 @@ reloads it without saving back (`reloadChanged`).
 | `estimate.ts` | Re-estimating a culled project: calls right then and now, frames worth another look | none |
 | `style.ts` | Shoot styles: chapters, emotion weights and how decisions shift them, measured profile, atmosphere words | none |
 | `learner.ts` | The photographer's taste: examples, training, held-back self-check | linear model, trained locally |
+| `scorecard.ts` | How often Sift's suggestions, Claude's proposals and the in-app reads made the photographer's own calls: missed keepers, wasted picks, per moment | none |
 | `training.ts` | Personal norms, editing habits, house look, feedback; turns them into limits | none |
 | `reading.ts` | Runs the whole diagnosis on one preview (used by the cull and Training) | uses the above |
 | `look.ts` | Look extraction: curve, zone tints, saturation; LUT and preset writers | none |

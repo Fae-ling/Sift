@@ -107,3 +107,21 @@ describe('learning the photographer\'s taste', () => {
     expect(Object.keys(trimmed(data, 25).projects)).toEqual(['recent'])
   })
 })
+
+describe("Claude's proposals in the taste model", () => {
+  const at = FEATURES.findIndex((f) => f.key === 'claudeProposal')
+  // Claude proposed keeping the laugh in every burst; the photographer kept it by hand.
+  const proposed = (how: Partial<Shot>, extra: Partial<NonNullable<Shot['claude']>> = {}): Shot[] =>
+    shoot(40, () => 'laugh', how).map((s) => ({ ...s, claude: { decision: s.id.startsWith('laugh') ? 'pick' : 'reject', at: 1, ...extra } }))
+
+  it('learns from proposals the photographer judged by hand', () => {
+    const ex = examplesOf(proposed({ decidedBy: 'manual' }))
+    expect(ex.filter((e) => e.y === 1).every((e) => e.x[at] === 1)).toBe(true)
+    expect(learn(dataFrom(proposed({ decidedBy: 'manual' })), 'wedding').model.weights[at]).toBeGreaterThan(0)
+  })
+
+  it('ignores accepted proposals and ones made after the decision', () => {
+    expect(examplesOf(proposed({ decidedBy: 'accepted' })).every((e) => e.x[at] === 0)).toBe(true)
+    expect(examplesOf(proposed({ decidedBy: 'manual' }, { afterDecision: true })).every((e) => e.x[at] === 0)).toBe(true)
+  })
+})

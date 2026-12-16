@@ -20,6 +20,7 @@
 
 import type { Genre, Shot } from '@shared/types'
 import { readMoment } from './scoring'
+import type { Scorecard } from './scorecard'
 
 /** Bump when the feature list changes: older stored examples are then set aside. */
 export const FEATURE_VERSION = 2
@@ -65,7 +66,9 @@ export const FEATURES: Feature[] = [
   { key: 'holdsEye', more: 'frames where the subject holds the eye', less: 'frames where the eye wanders' },
   { key: 'keyPerson', more: 'frames with a key person', less: 'frames without the key people' },
   { key: 'gesture', more: 'a telling gesture', less: 'bodies at rest' },
-  { key: 'happening', more: 'frames where something recognisable is happening', less: 'frames where nothing in particular happens' }
+  { key: 'happening', more: 'frames where something recognisable is happening', less: 'frames where nothing in particular happens' },
+  // Added after FEATURE_VERSION 2: older examples count it as zero, which is "no proposal".
+  { key: 'claudeProposal', more: 'frames Claude proposed keeping', less: "you often go against Claude's proposals" }
 ]
 
 const index = Object.fromEntries(FEATURES.map((f, i) => [f.key, i])) as Record<string, number>
@@ -117,6 +120,8 @@ export function featuresOf(shot: Shot, stack: Shot[]): number[] {
   set('keyPerson', score.keyPeople?.length ? 1 : 0)
   set('gesture', score.gesture?.intensity ?? 0)
   set('happening', score.happens?.length ? 1 : 0)
+  // What full Claude proposed through the connection: keep 1, reject -1, unsure half of that, none 0.
+  set('claudeProposal', shot.claude ? (shot.claude.decision === 'pick' ? 1 : -1) * (shot.claude.unsure ? 0.5 : 1) : 0)
   return x
 }
 
@@ -148,6 +153,8 @@ export interface LearningData {
   projects: Record<string, ProjectExamples>
   /** Measurements the photographer told the model not to use (FEATURES keys). */
   ignored?: string[]
+  /** Per project: how often each judge would have made the photographer's own calls. */
+  cards?: Record<string, Scorecard>
 }
 
 export const emptyLearning = (): LearningData => ({ version: FEATURE_VERSION, blindBursts: true, projects: {} })
@@ -172,8 +179,12 @@ export function examplesOf(shots: Shot[]): Example[] {
     const kept = stack.some((s) => s.decision === 'pick')
     for (const s of stack) {
       if (s.decision === null && !kept) continue
+      const x = featuresOf(s, stack)
+      // A Claude proposal accepted with one key agrees with itself: it says nothing about whether Claude was right.
+      // Nor does one made after the photographer had decided, when Claude could see their call.
+      if (s.claude && (s.decidedBy === 'accepted' || s.claude.afterDecision)) x[index.claudeProposal] = 0
       out.push({
-        x: featuresOf(s, stack),
+        x,
         y: s.decision === 'pick' ? 1 : s.decision === 'reject' ? 0 : -1,
         // A frame left undecided beside a pick was passed over: weaker evidence than a reject.
         w: s.decision === null ? 0.5 : weightOf(s),

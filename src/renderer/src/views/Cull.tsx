@@ -1088,7 +1088,11 @@ function ClaudeProposal({ shot }: { shot: Shot }): React.JSX.Element | null {
   return (
     <section className="claude-proposal">
       <p className="small">
-        <b>Claude proposes {decision === 'pick' ? 'keeping' : 'rejecting'} it{shot.claude.unsure ? ', but is unsure' : ''}.</b> {note}
+        <b>
+          Claude {shot.decision === null ? 'proposes' : 'proposed'} {decision === 'pick' ? 'keeping' : 'rejecting'} it{shot.claude.unsure ? ', but is unsure' : ''}
+          {shot.claude.afterDecision ? ', after you had decided' : ''}.
+        </b>{' '}
+        {note}
       </p>
       <div className="row">
         {shot.decision === null && (
@@ -1096,9 +1100,12 @@ function ClaudeProposal({ shot }: { shot: Shot }): React.JSX.Element | null {
             {decision === 'pick' ? 'Pick it' : 'Reject it'}
           </button>
         )}
-        <button className="small ghost" onClick={() => updateShot(shot.id, { claude: undefined })}>
-          Set aside
-        </button>
+        {/* Once decided, the proposal is kept: it is how Sift counts how often Claude was right. */}
+        {shot.decision === null && (
+          <button className="small ghost" onClick={() => updateShot(shot.id, { claude: undefined })}>
+            Set aside
+          </button>
+        )}
       </div>
     </section>
   )

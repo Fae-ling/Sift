@@ -151,7 +151,7 @@ CLAUDE_TOOLS.push(
   {
     name: 'photographer_taste',
     description:
-      "What Sift has learned about this photographer: their taste model's self-check (how often it ranks their keeper first on bursts it never learned from, and how much say it has in suggestions), its leanings, and the briefing Claude gets before an editor's read (what their decisions have shown, where they went against Claude, mistakes they forgive). Read it before culling, and weigh the 'learned' figure in list_frames by it.",
+      "What Sift has learned about this photographer: a scorecard of how often your own earlier proposals, Sift's suggestions and the in-app reads matched the calls they made by hand (with the frames where they overruled you), their taste model's self-check (how often it ranks their keeper first on bursts it never learned from, and how much say it has in suggestions), its leanings, and the briefing Claude gets before an editor's read (what their decisions have shown, where they went against Claude, mistakes they forgive). Read it before culling, and weigh the 'learned' figure in list_frames by it.",
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -205,7 +205,7 @@ export function applyMarks<P extends { shots: Shot[] }>(project: P, marks: Claud
       const { claude: _c, ...rest } = s
       return rest
     }
-    return { ...s, claude: { decision: m.decision, note: m.note, unsure: m.unsure || undefined, at } }
+    return { ...s, claude: { decision: m.decision, note: m.note, unsure: m.unsure || undefined, at, afterDecision: s.decision !== null || undefined } }
   })
   return { project: { ...project, shots }, changed }
 }

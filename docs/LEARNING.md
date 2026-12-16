@@ -4,7 +4,7 @@ The aim: every decision the photographer makes should make the next suggestion
 better, and the app should be able to prove that it has.
 
 **What is learned from.** Each frame the photographer deals with becomes an example:
-26 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type,
+34 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type, Claude's proposal,
 position within its burst, Claude's read if there is one, tone and colour) and what
 they did with it. Examples are kept across projects in `learning.json`.
 
@@ -42,6 +42,20 @@ nothing can drift into a stale state.
 6. *Safety net.* The learned model can promote a flawed frame to "hidden gem" for
    someone who keeps such frames, but the Second look filter and the rule that a
    photographer's own decision always wins are untouched by it.
+
+**The scorecard.** The self-check above answers "which frame of this burst". The scorecard
+(`analysis/scorecard.ts`) answers what a cull is judged by, separately for Sift's suggestions
+as shown, Claude's proposals through the connection, and the in-app Claude reads: of the
+frames you kept, how many it said to keep (missed keepers); of the frames it said to keep,
+how many you kept (wasted picks); and per burst, whether it kept something exactly when you
+did. Only choices made by hand count; Sift's calls on unprompted bursts are shown apart.
+It is kept per project in `learning.json` (`cards`), refreshed whenever the app relearns and
+by re-estimating all projects.
+
+**Claude's proposals** are one of the measurements (`claudeProposal`: keep 1, reject -1,
+unsure half). Accepted proposals and proposals made after the decision are zeroed in the
+examples, since they cannot show whether Claude was right. Like everything else, the
+proposal only gains say through the held-back check.
 
 **What the photographer sees.** In the Workshop → Your eye: how many decisions
 it has learned from, how often the rules alone agree with them, how often the blend

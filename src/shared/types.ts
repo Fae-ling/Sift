@@ -351,6 +351,8 @@ export interface ClaudeMark {
   /** Claude was not sure: worth the photographer's own look. */
   unsure?: boolean
   at: number
+  /** Made after the photographer had decided the frame: a second opinion, not counted for or against Claude. */
+  afterDecision?: boolean
 }
 
 /** One proposal sent by Claude: clear removes its earlier proposal. */
