@@ -170,6 +170,11 @@ async function configFiles(): Promise<string[]> {
     for (const dir of await fs.readdir(packages).catch(() => [] as string[])) {
       if (/^(AnthropicPBC\.)?Claude/i.test(dir)) found.push(join(packages, dir, 'LocalCache', 'Roaming', 'Claude', name))
     }
+    // Newer Store builds read their configuration from %LOCALAPPDATA%\Claude-Data\claude_<id>, not from the places above.
+    const data = join(local, 'Claude-Data')
+    for (const dir of await fs.readdir(data).catch(() => [] as string[])) {
+      if (/^claude/i.test(dir)) found.push(join(data, dir, name))
+    }
   }
   return found.filter((f) => existsSync(dirname(f)))
 }
