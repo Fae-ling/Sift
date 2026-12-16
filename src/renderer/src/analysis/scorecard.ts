@@ -45,6 +45,38 @@ export interface Scorecard {
   claudeUnsure: number
   /** Where Claude's proposal and the photographer's own choice differed, newest last. */
   claudeMisses: ClaudeMiss[]
+  /**
+   * How the photographer keeps moments, by hand or not: bursts with any decision, those
+   * they kept something from, and those they kept two or more frames from.
+   */
+  keeping?: { moments: number; kept: number; twice: number }
+}
+
+/** What the photographer's past culls say about how many frames a moment earns. */
+export interface Keeping {
+  /** Share of moments they keep anything from. */
+  rate: number
+  /** Share of kept moments they keep two or more frames from. */
+  twice: number
+  /** Moments this rests on. */
+  moments: number
+}
+
+/** Moments needed before the keep rate is trusted to thin out suggestions. */
+export const MIN_KEEPING_MOMENTS = 60
+
+/** The photographer's keep rate over the shoots given, or undefined when there are too few moments. */
+export function keepingOf(cards: Scorecard[]): Keeping | undefined {
+  let moments = 0
+  let kept = 0
+  let twice = 0
+  for (const c of cards) {
+    if (!c.keeping) continue
+    moments += c.keeping.moments
+    kept += c.keeping.kept
+    twice += c.keeping.twice
+  }
+  return moments >= MIN_KEEPING_MOMENTS && kept ? { rate: kept / moments, twice: twice / kept, moments } : undefined
 }
 
 /** A frame the in-app read rates this high, or calls a gem, counts as its keep call. */
@@ -105,7 +137,14 @@ export function scorecardOf(shots: Shot[], at = Date.now()): Scorecard {
   // A moment is judged where the photographer decided at least one of its frames by hand.
   const stacks = new Map<number, Shot[]>()
   for (const s of shots) stacks.set(s.stackId ?? -1, [...(stacks.get(s.stackId ?? -1) ?? []), s])
+  const keeping = { moments: 0, kept: 0, twice: 0 }
   for (const stack of stacks.values()) {
+    if (stack.some((s) => s.decision !== null)) {
+      const picks = stack.filter((s) => s.decision === 'pick').length
+      keeping.moments++
+      if (picks) keeping.kept++
+      if (picks >= 2) keeping.twice++
+    }
     const decided = stack.filter(byHand)
     if (!decided.length) continue
     const keep = stack.some((s) => s.decision === 'pick')
@@ -122,7 +161,8 @@ export function scorecardOf(shots: Shot[], at = Date.now()): Scorecard {
     moments,
     siftUnprompted: unprompted.decided ? unprompted : undefined,
     claudeUnsure: hand.filter((s) => counts(s) && s.claude!.unsure).length,
-    claudeMisses: misses.slice(-12)
+    claudeMisses: misses.slice(-12),
+    keeping: keeping.moments ? keeping : undefined
   }
 }
 
@@ -145,6 +185,10 @@ export function totalOf(cards: Scorecard[]): Scorecard {
     }
     total.siftUnprompted = add(total.siftUnprompted, c.siftUnprompted)
     total.claudeMisses = [...total.claudeMisses, ...c.claudeMisses].slice(-12)
+    if (c.keeping) {
+      const k = total.keeping ?? { moments: 0, kept: 0, twice: 0 }
+      total.keeping = { moments: k.moments + c.keeping.moments, kept: k.kept + c.keeping.kept, twice: k.twice + c.keeping.twice }
+    }
   }
   return total
 }

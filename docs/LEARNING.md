@@ -52,6 +52,25 @@ did. Only choices made by hand count; Sift's calls on unprompted bursts are show
 It is kept per project in `learning.json` (`cards`), refreshed whenever the app relearns and
 by re-estimating all projects.
 
+**How many frames a moment earns** (`keepPerMoment` in `scoring.ts`). After each burst has
+its best frame:
+
+1. *A second keeper* is suggested where another clean frame of the burst scores within 8
+   points and is a different picture (another emotion or gesture, a clearly broader or
+   quieter expression, or a new framing). Not offered to someone who keeps two from fewer
+   than one kept burst in ten.
+2. *The same moment shot again*: where two bursts of one scene, within ten minutes, have
+   keepers nearly identical in framing (10 of 64 bits), with the same people in the same
+   places and the same emotion and gesture, the weaker one's keeper becomes an alternate.
+3. *Your usual share*: once 60 bursts of other shoots are decided (the same kind of shoot
+   if there are enough), only that share of the shoot's bursts gets a suggested keeper,
+   strongest first; the rest keep their best frame as an alternate. Must-have chapters
+   are always kept.
+
+None of this suggests a reject: a moment that misses the cut stays visible as an
+alternate, and Second look still lists moments nothing was kept from. The keep rate comes
+from the scorecard's `keeping` count and leaves the shoot being scored out.
+
 **Claude's proposals** are one of the measurements (`claudeProposal`: keep 1, reject -1,
 unsure half). Accepted proposals and proposals made after the decision are zeroed in the
 examples, since they cannot show whether Claude was right. Like everything else, the

@@ -7,6 +7,8 @@ import { centroid, DEFAULT_EMOTION_VALUE, FAMILY_EMOTIONS, readEmotion, toCues, 
 import { featuresOf, predict, reasonsFor, type Model } from './learner'
 import { DEFAULT_LIMITS, type Limits } from './diagnose'
 import { styleBonus, type Feel } from './style'
+import { hamming } from './grouping'
+import type { Keeping } from './scorecard'
 
 const clamp = (v: number, lo = 0, hi = 1): number => Math.min(hi, Math.max(lo, v))
 const smooth = (lo: number, hi: number, v: number): number => {
@@ -171,6 +173,8 @@ export interface ScoreOptions {
   learned?: { model: Model; trust: number }
   /** The photographer's own limits for composition, trained from finished work and feedback. */
   limits?: Limits
+  /** How the photographer keeps moments, from their past culls: thins suggestions to their usual share. */
+  keeping?: Keeping
 }
 
 const FATAL: Warning[] = ['blink', 'soft', 'soft-face', 'misfire', 'blurred']
@@ -489,6 +493,7 @@ export function scoreAndSuggest(shots: Shot[], options: ScoreOptions): Shot[] {
   const stacks = new Map<number, Shot[]>()
   for (const s of analysed) stacks.set(s.stackId ?? 0, [...(stacks.get(s.stackId ?? 0) ?? []), s])
   const suggestion = new Map<string, Suggestion>()
+  const moments: MomentPick[] = []
   for (const stack of stacks.values()) {
     // The peak of a burst: the frame where the expression crests.
     // (Skipped when the profile asks for quiet, composed frames: there the crest of a smile is not the goal.)
@@ -589,8 +594,127 @@ export function scoreAndSuggest(shots: Shot[], options: ScoreOptions): Shot[] {
       else if (best && scores.get(best.id)!.overall - score.overall < 6) suggestion.set(s.id, 'alternate')
       else suggestion.set(s.id, 'reject')
     }
+    if (best) moments.push({ best, ranked })
   }
+  keepPerMoment(moments, stacks.size, scores, suggestion, options)
   return shots.map((s) => ({ ...s, score: scores.get(s.id), suggestion: suggestion.get(s.id) }))
+}
+
+// --- how many frames a moment earns ------------------------------------------------
+
+interface MomentPick {
+  /** The burst's suggested keeper. */
+  best: Shot
+  /** All its frames, strongest first. */
+  ranked: Shot[]
+}
+
+/** A second keeper must score at least this close to the first. */
+const SECOND_WITHIN = 8
+/**
+ * Two bursts' keepers this alike (bits of 64) in one scene may be the same moment shot again.
+ * Stricter than a burst (14), so a studio session with one backdrop and new poses is not
+ * taken for repeats: these are frames that would have been one burst but for a pause.
+ */
+const REPEAT_DISTANCE = 10
+/** Repeats are looked for among bursts at most this far apart in time. */
+const REPEAT_SECONDS = 10 * 60
+
+/** What makes a second frame of a burst a different picture, in words, or null if it is not. */
+function differs(a: Shot, b: Shot, sa: Score, sb: Score): string | null {
+  if (sa.emotion && sb.emotion && sa.emotion.name !== sb.emotion.name && Math.min(sa.emotion.intensity, sb.emotion.intensity) >= 0.35) return `${sb.emotion.name} here, ${sa.emotion.name} in the other`
+  if (sa.gesture && sb.gesture && sa.gesture.name !== sb.gesture.name) return `${sb.gesture.name} here, ${sa.gesture.name} in the other`
+  const ea = readMoment(a.analysis!.faces)?.expression ?? 0
+  const eb = readMoment(b.analysis!.faces)?.expression ?? 0
+  if (Math.abs(ea - eb) >= 0.35) return eb > ea ? 'a broader expression than the other' : 'a quieter expression than the other'
+  if (hamming(a.analysis!.hash, b.analysis!.hash) >= 12) return 'a different framing or pose'
+  return null
+}
+
+/** Who is in a frame, as a sorted list of people (or faces when nobody is named). */
+const whoIn = (s: Shot): string => (s.people?.some(Boolean) ? [...new Set(s.people.filter(Boolean))].sort().join(',') : `${mainFaces(s.analysis!.faces).length} faces`)
+
+/** The main faces sit in about the same place: a new pose moves them. */
+function samePlace(a: Shot, b: Shot): boolean {
+  const fa = mainFaces(a.analysis!.faces).sort((x, y) => x.x - y.x)
+  const fb = mainFaces(b.analysis!.faces).sort((x, y) => x.x - y.x)
+  if (fa.length !== fb.length) return false
+  return fa.every((f, i) => Math.hypot(f.x + f.w / 2 - (fb[i].x + fb[i].w / 2), f.y + f.h / 2 - (fb[i].y + fb[i].h / 2)) < 0.08 && Math.abs(f.h - fb[i].h) < 0.25 * f.h)
+}
+
+/** The same moment shot again: same scene, close in time, alike in framing, people and expression. */
+function repeats(a: Shot, b: Shot, sa: Score, sb: Score): boolean {
+  return (
+    a.sceneId === b.sceneId &&
+    Math.abs(a.time - b.time) <= REPEAT_SECONDS * 1000 &&
+    a.analysis!.shotType === b.analysis!.shotType &&
+    hamming(a.analysis!.hash, b.analysis!.hash) <= REPEAT_DISTANCE &&
+    whoIn(a) === whoIn(b) &&
+    samePlace(a, b) &&
+    (sa.emotion?.name ?? '') === (sb.emotion?.name ?? '') &&
+    (sa.gesture?.name ?? '') === (sb.gesture?.name ?? '')
+  )
+}
+
+/**
+ * Decides how many frames each moment earns, beyond one per burst:
+ * a second keeper where a burst holds two different pictures (for someone who keeps
+ * two), the weaker of two bursts that are the same moment shot again set aside, and,
+ * once the photographer's own keep rate is known, only their usual share of moments
+ * suggested. Nothing is suggested as a reject by this: a moment that does not make
+ * the cut keeps its best frame as an alternate, and Second look still lists it.
+ */
+export function keepPerMoment(moments: MomentPick[], total: number, scores: Map<string, Score>, suggestion: Map<string, Suggestion>, options: ScoreOptions): void {
+  const keeping = options.keeping
+  const overall = (s: Shot): number => scores.get(s.id)!.overall
+  const isMust = (m: MomentPick): boolean => !!scores.get(m.best.id)!.must
+
+  // A second keeper: someone who rarely keeps two from a burst is not offered one.
+  if (!keeping || keeping.twice >= 0.1) {
+    for (const m of moments) {
+      const first = scores.get(m.best.id)!
+      for (const s of m.ranked) {
+        const score = scores.get(s.id)!
+        if (s === m.best || isFlawed(score) || first.overall - score.overall > SECOND_WITHIN) continue
+        const why = differs(m.best, s, first, score)
+        if (!why) continue
+        suggestion.set(s.id, 'pick')
+        score.momentNotes.unshift(`A second keeper from this burst: ${why}.`)
+        break
+      }
+    }
+  }
+
+  // The same moment shot again: the stronger burst keeps it.
+  const order = [...moments].sort((a, b) => overall(b.best) - overall(a.best))
+  const kept: MomentPick[] = []
+  const counted: MomentPick[] = []
+  for (const m of order) {
+    const twin = kept.find((k) => repeats(k.best, m.best, scores.get(k.best.id)!, scores.get(m.best.id)!))
+    if (twin && !isMust(m)) {
+      for (const s of m.ranked) if (suggestion.get(s.id) === 'pick') suggestion.set(s.id, 'alternate')
+      scores.get(m.best.id)!.momentNotes.unshift(`Much like ${twin.best.name}, a stronger take of the same moment in another burst. Kept as an alternate.`)
+      continue
+    }
+    kept.push(m)
+    counted.push(m)
+  }
+
+  // The photographer's usual share of moments. Must-have chapters are always kept.
+  if (!keeping || keeping.rate >= 0.9) return
+  const room = Math.max(1, Math.round(keeping.rate * total))
+  let used = counted.filter(isMust).length
+  for (const m of counted) {
+    if (isMust(m)) continue
+    if (used < room) {
+      used++
+      continue
+    }
+    for (const s of m.ranked) if (suggestion.get(s.id) === 'pick') suggestion.set(s.id, 'alternate')
+    scores
+      .get(m.best.id)!
+      .momentNotes.unshift(`You usually keep about ${Math.round(keeping.rate * 100)}% of moments; this one ranks below that share, so its best frame is offered as an alternate.`)
+  }
 }
 
 // --- what the photographer's own choices say -------------------------------------
