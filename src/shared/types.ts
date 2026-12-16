@@ -475,6 +475,7 @@ export type ClaudeAction =
   | { do: 'brief'; projectId: string; brief: Partial<Brief> }
   | { do: 'check'; projectId: string }
   | { do: 'journal'; projectId: string; text: string }
+  | { do: 'taste' }
 
 export interface UpdateStatus {
   current: string

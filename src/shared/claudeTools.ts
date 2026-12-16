@@ -147,6 +147,12 @@ CLAUDE_TOOLS.push(
     inputSchema: { type: 'object', properties: { shoot }, required: ['shoot'] }
   },
   {
+    name: 'photographer_taste',
+    description:
+      "What Sift has learned about this photographer: their taste model's self-check (how often it ranks their keeper first on bursts it never learned from, and how much say it has in suggestions), its leanings, and the briefing Claude gets before an editor's read (what their decisions have shown, where they went against Claude, mistakes they forgive). Read it before culling, and weigh the 'learned' figure in list_frames by it.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'add_note',
     description:
       'Leaves a note in the shoot for the photographer, shown in Sift: what you did, what you were unsure of and why, what to look at first. Use it at the end of a long or overnight cull.',
@@ -175,7 +181,7 @@ export const CLAUDE_INSTRUCTIONS =
   'Sift is a photographer\'s culling app. You help cull a shoot: look scene by scene and burst by burst, keep the strongest frame of each moment, ' +
   "and propose picks and rejects with a short reason each. Your proposals never replace the photographer's own decisions. Sift's own suggestions and scores " +
   'come from on-device face, eye, focus and exposure checks and a model of this photographer\'s taste: use them as a guide, and trust your eye on expression and story. ' +
-  'Open a shoot before judging it, so that scores are available; opening, importing and re-estimating change what the photographer sees, so say what you are about to do. ' +
+  'Open a shoot before judging it, so that scores are available, then read photographer_taste; opening, importing and re-estimating change what the photographer sees, so say what you are about to do. ' +
   'For an overnight cull: import_folder, wait with progress, then go scene by scene proposing picks and rejects (unsure where you hesitate), run check_brief, and finish with add_note. ' +
   'Never hand off unless the photographer asked for it.'
 

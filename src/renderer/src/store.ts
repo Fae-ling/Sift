@@ -38,7 +38,7 @@ import { addJudgements, appearances, assignPeople, judge, learnTuning, mergePeop
 import { identify } from './analysis/body'
 import { estimateOf, relookOf, type Relook } from './analysis/estimate'
 import { faceThumb } from './analysis/pipeline'
-import { FEATURES, tendencies } from './analysis/learner'
+import { FEATURES, MIN_TESTED_PAIRS, tendencies } from './analysis/learner'
 import { digest, emptyGuidance, forgivePriors, GUIDANCE_VERSION, priorOf, toProposals, type Check, type Guidance, type Review } from './analysis/guidance'
 
 type ViewBase = 'projects' | 'profiles' | 'emotions' | 'training' | 'look' | 'brief' | 'import' | 'cull' | 'story' | 'match' | 'export' | 'learn' | 'settings'
@@ -717,6 +717,27 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
     }
     case 'check':
       return briefCheck(await shootFor(get, action.projectId))
+    case 'taste': {
+      // What the editor's read is told before every read, plus the taste model's own self-check.
+      const { taste, project } = get()
+      const report = taste?.report
+      const pct = (x: number): number => Math.round(x * 100)
+      return {
+        openShoot: project?.name ?? null,
+        tasteModel: report
+          ? {
+              say: `${pct(taste.trust)}% of each suggestion comes from the learned model (at most 80%)`,
+              checkedOn: `${report.testedPairs} held-back comparisons (kept against not kept, in bursts it never learned from)${report.testedPairs < MIN_TESTED_PAIRS ? `; it needs ${MIN_TESTED_PAIRS} before it may influence anything` : ''}`,
+              keeperRankedFirst: { rules: `${pct(report.rulesAgree)}%`, learned: `${pct(report.learnedAgree)}%`, blended: `${pct(report.blendedAgree)}%` },
+              decisionsLearnedFrom: report.decisions,
+              unpromptedChoices: report.blindDecisions,
+              leanings: taste.trust > 0 ? tendencies(taste.model, 6) : []
+            }
+          : 'Nothing learned yet.',
+        briefing: claudeContext() || 'Nothing learned about this photographer yet.',
+        note: "In list_frames, 'learned' is how likely the photographer is to keep a frame by the learned model, 'rules' the score from the built-in rules alone. Weigh 'learned' by the model's say above."
+      }
+    }
     case 'import': {
       if (get().ingest.running) throw new Error('An import is already running in Sift (see progress).')
       const files = await window.studio.scan(action.folder).catch(() => {
@@ -962,7 +983,8 @@ export const useStore = create<State>((set, get) => ({
               // How the choice was made decides how much it teaches.
               decidedBy: decision ? ('manual' as const) : undefined,
               suggestedThen: decision ? s.suggestion : undefined,
-              blind: decision ? blindOn && isHidden(projectId, s, p.shots) : undefined
+              // A burst where Claude's proposal was showing was not decided unprompted.
+              blind: decision ? blindOn && !s.claude && isHidden(projectId, s, p.shots) : undefined
             }
           : s
       )
