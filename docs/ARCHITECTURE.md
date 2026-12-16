@@ -71,7 +71,7 @@ reloads it without saving back (`reloadChanged`).
 | `faces.ts` | Faces: eyes, smile, laugh, head turn, eye sharpness, cheek colour; eye and lip outlines; people boxes for small faces | MediaPipe Face Landmarker, EfficientDet-Lite0 |
 | `segment.ts` | Person, skin (face / body), hair, clothes masks | MediaPipe selfie multiclass |
 | `grouping.ts` | Scenes, stacks, camera clock correction | none |
-| `scoring.ts` | Craft (with composition), emotion weighed by style, rarity, must-have chapters, suggestions, hidden gems, misfires, ultrafast cull | none |
+| `scoring.ts` | Craft (with composition), emotion weighed by style, rarity, must-have chapters, suggestions, hidden gems, misfires, ultrafast cull; how many frames a moment earns (second keepers, repeats across bursts, the photographer's keep rate) | none |
 | `emotion.ts` | The emotion machine: concepts over 51 face measurements, teaching, pointers for unnamed expressions | prototypes, taught locally |
 | `body.ts` | Bodies and their joints; numbers that tell one face from another; hair and clothes colour | MediaPipe Pose Landmarker (lite), MobileNet V3 image embedder |
 | `gesture.ts` | The gesture machine: 16 body measurements, named gestures, teaching | prototypes, taught locally |

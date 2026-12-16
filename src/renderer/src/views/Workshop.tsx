@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Estimate, ProjectSummary } from '@shared/types'
 import { ledgerEntries, mergedLedger, reasonCounts, vocabulary, emptyReasons, type LedgerEntry } from '../analysis/knowledge'
 import { leanings, MIN_TESTED_PAIRS } from '../analysis/learner'
-import { share, totalOf, type Judge, type Scorecard as Card, type Tally } from '../analysis/scorecard'
+import { MIN_KEEPING_MOMENTS, share, totalOf, type Judge, type Scorecard as Card, type Tally } from '../analysis/scorecard'
 import { PageHeader } from '../components/PageHeader'
 import { useStore, type View } from '../store'
 
@@ -161,6 +161,14 @@ function Scorecard({ cards }: { cards: Record<string, Card> }): React.JSX.Elemen
           ))}
         </tbody>
       </table>
+      {total.keeping && (
+        <p className="small muted" style={{ marginTop: 8 }}>
+          You keep something from {ratio(total.keeping.kept, total.keeping.moments)} of moments, and two or more frames from {ratio(total.keeping.twice, total.keeping.kept)} of those.
+          {total.keeping.moments >= MIN_KEEPING_MOMENTS
+            ? ' Suggestions follow that share: a moment below it keeps its best frame as an alternate.'
+            : ` Suggestions will follow that share once ${MIN_KEEPING_MOMENTS} moments are decided.`}
+        </p>
+      )}
       {total.claudeMisses.length > 0 && (
         <details className="small" style={{ marginTop: 8 }}>
           <summary>Where you overruled Claude ({total.claudeMisses.length} most recent)</summary>

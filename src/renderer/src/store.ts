@@ -21,7 +21,7 @@ import {
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
 import { applyMarks, briefCheck } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
-import { scorecardOf, totalOf, sayTally } from './analysis/scorecard'
+import { keepingOf, scorecardOf, totalOf, sayTally, type Keeping } from './analysis/scorecard'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
 import { deriveLook, lookStats } from './analysis/look'
@@ -333,7 +333,19 @@ interface Without {
 }
 
 /** Everything the scoring needs to know about a project, including its culling profile. */
-function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan' | 'people'> & { brief?: Project['brief'] }, learned: Learned, without?: Without): ScoreOptions {
+/**
+ * How the photographer keeps moments, from every other shoot's scorecard: shoots of the
+ * same kind when there are enough of them, otherwise all. The shoot being scored is left
+ * out, so its suggestions are never thinned by its own decisions.
+ */
+function keepingFor(genre: Genre, projectId?: string): Keeping | undefined {
+  const data = useStore.getState().tasteData
+  const others = Object.entries(data.cards ?? {}).filter(([id]) => id !== projectId)
+  const same = others.filter(([id]) => data.projects[id]?.genre === genre).map(([, c]) => c)
+  return keepingOf(same) ?? keepingOf(others.map(([, c]) => c))
+}
+
+function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan' | 'people'> & { brief?: Project['brief']; id?: string }, learned: Learned, without?: Without): ScoreOptions {
   const active = learned.styles.filter((s) => p.styleIds.includes(s.id))
   // The shoot's own Want and Avoid tags stand in for the style's.
   const tags = shootTags(p.brief, active[0])
@@ -352,7 +364,8 @@ function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan'
     style: mergeProfiles(active.flatMap((s) => (s.profile ? [s.profile] : []))),
     feel: active.length || tags.want.length ? feelOf(tags.want) : undefined,
     learned: taste ? { model: taste.model, trust: taste.trust } : undefined,
-    limits: limitsFrom(useStore.getState().training)
+    limits: limitsFrom(useStore.getState().training),
+    keeping: keepingFor(p.genre, without?.projectId ?? p.id)
   }
 }
 
@@ -741,6 +754,9 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
               siftSuggestions: judged(card.frames.sift, card.moments.sift),
               siftWithNothingShown: card.siftUnprompted ? sayTally(card.siftUnprompted) : 'no data yet',
               inAppReads: judged(card.frames.read, card.moments.read),
+              howTheyKeepMoments: card.keeping
+                ? `They keep something from ${Math.round((100 * card.keeping.kept) / card.keeping.moments)}% of bursts (${card.keeping.kept} of ${card.keeping.moments}), and two or more frames from ${card.keeping.kept ? Math.round((100 * card.keeping.twice) / card.keeping.kept) : 0}% of those. Sift's suggestions follow that share; propose in proportion.`
+                : 'not known yet',
               yourUnsureProposals: card.claudeUnsure,
               whereYouWereOverruled: card.claudeMisses.map((m) => `${m.frame}: you proposed ${m.proposed === 'pick' ? 'keeping' : 'rejecting'} it${m.note ? ` ("${m.note}")` : ''}; they ${m.proposed === 'pick' ? 'rejected' : 'kept'} it`)
             }
