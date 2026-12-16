@@ -28,6 +28,7 @@ import { keepingOf, scorecardOf, totalOf, sayTally, type Keeping } from './analy
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
 import { deriveLook, lookStats } from './analysis/look'
+import { cullFromDelivered, cullFromRatings, type PastCull } from './analysis/pastShoot'
 import { loadOriented, PREVIEW_EDGE, resized, rgba } from './analysis/image'
 import { metricsOf } from './analysis/diagnose'
 import { analyse } from './analysis/reading'
@@ -65,6 +66,23 @@ interface PeopleBefore {
   people: Person[] | undefined
   shots: { id: string; people: Shot['people']; peopleSet: Shot['peopleSet'] }[]
   learned: Knowledge['people']
+}
+
+/** What a past shoot holds, known before its frames are read. */
+export interface PastFound {
+  frames: number
+  kept: number
+  notKept: number
+  /** Frames already read by an earlier, interrupted attempt. */
+  readBefore: number
+}
+
+/** What a past shoot taught: `read` below `frames` means the reading was stopped early. */
+export interface PastResult {
+  frames: number
+  read: number
+  kept: number
+  notKept: number
 }
 
 /** A frame's decision and rating before a change, so the change can be undone. */
@@ -254,7 +272,15 @@ interface State {
   setAsking(ids: string[] | null): void
   setAskWhy(on: boolean): Promise<void>
   /** Imports a past shoot as a project, takes the decisions from its ratings or delivered files, learns from them. */
-  learnFromPastShoot(input: { folder: string; name: string; styleId: string; from: { stars: number } | { delivered: string }; fast: boolean }): Promise<number>
+  learnFromPastShoot(input: {
+    folder: string
+    name: string
+    styleId: string
+    from: { stars: number } | { delivered: string }
+    fast: boolean
+    /** Called once the choices are known, before the long read of the frames starts. */
+    onFound?: (found: PastFound) => void
+  }): Promise<PastResult>
   /** Puts the open project away without switching view (for the guide and the workshop). */
   putAway(): Promise<void>
   /** Remove or rule out something learned. */
@@ -280,10 +306,6 @@ interface State {
   trainFinished(folder: string): Promise<void>
   /** Learns their look from unedited frames and the finished versions with the same file names. */
   trainLook(beforeFolder: string, afterFolder: string): Promise<void>
-  /** Takes the open project's decisions from ratings given in Lightroom. Returns how many frames were decided. */
-  teachFromRatings(minStars: number): Promise<number>
-  /** Takes the open project's decisions from a folder of delivered files (matched by name). */
-  teachFromDelivered(folder: string): Promise<number>
   giveFeedback(topic: string, agree: boolean): void
   resetTraining(area: 'norms' | 'houseLook' | 'feedback'): void
   /** Retrains the taste model from every stored decision plus the open project's. */
@@ -642,14 +664,16 @@ function saveTraining(set: (p: Partial<State>) => void, get: () => State, patch:
  * them. They were made with no suggestion from this app, so they count as
  * unprompted choices. Decisions already made here are left alone.
  */
-function applyPastDecisions(get: () => State, keptOf: (s: Shot) => boolean | null, name: string): number {
+function applyPastDecisions(get: () => State, keptOf: (s: Shot) => boolean | null, name: string): { kept: number; notKept: number } {
   let count = 0
+  let keptCount = 0
   get().update((p) => ({
     ...p,
     shots: p.shots.map((s) => {
       const kept = keptOf(s)
       if (kept === null || s.decision !== null || !s.analysis) return s
       count++
+      if (kept) keptCount++
       return { ...s, decision: kept ? ('pick' as const) : ('reject' as const), decidedBy: 'manual' as const, suggestedThen: s.suggestion, blind: true }
     })
   }))
@@ -659,7 +683,7 @@ function applyPastDecisions(get: () => State, keptOf: (s: Shot) => boolean | nul
     useStore.setState({ training })
     void window.studio.training.save(training)
   }
-  return count
+  return { kept: keptCount, notKept: count - keptCount }
 }
 
 /** The diagnosis limits as trained so far. */
@@ -1591,30 +1615,6 @@ export const useStore = create<State>((set, get) => ({
     saveTraining(set, get, { houseLook: house }, { kind: 'look', name: baseName(afterFolder), count })
   },
 
-  teachFromRatings: async (minStars) => {
-    const project = get().project
-    if (!project) return 0
-    const ratings = new Map((await window.studio.readRatings(project.shots.map((s) => s.path))).map((r) => [r.path, r]))
-    const kept = (path: string): boolean | null => {
-      const r = ratings.get(path)
-      if (!r || (r.rating === null && r.label === null)) return null
-      return (r.rating ?? 0) >= minStars
-    }
-    return applyPastDecisions(get, (s) => kept(s.path), `Lightroom ratings: ${project.name}`)
-  },
-
-  teachFromDelivered: async (folder) => {
-    const stem = (name: string): string => name.replace(/\.\w+$/, '').toLowerCase()
-    const delivered = new Set((await window.studio.scan(folder, true)).map((f) => stem(f.name)))
-    if (!delivered.size) throw new Error(`No images found in ${folder}.`)
-    // Exported files often carry a suffix (IMG_0123-Edit, IMG_0123-2): match on the original name at the start.
-    const isDelivered = (name: string): boolean => {
-      const s = stem(name)
-      return delivered.has(s) || [...delivered].some((d) => d.startsWith(s + '-') || d.startsWith(s + '_'))
-    }
-    return applyPastDecisions(get, (s) => isDelivered(s.name), `Delivered files: ${get().project?.name ?? ''}`)
-  },
-
   giveFeedback: (topic, agree) => {
     const prev = get().training.feedback[topic] ?? { agree: 0, dismiss: 0 }
     const feedback = { ...get().training.feedback, [topic]: agree ? { ...prev, agree: prev.agree + 1 } : { ...prev, dismiss: prev.dismiss + 1 } }
@@ -1740,17 +1740,56 @@ export const useStore = create<State>((set, get) => ({
     await get().refreshProjects()
   },
 
-  learnFromPastShoot: async ({ folder, name, styleId, from, fast }) => {
+  learnFromPastShoot: async ({ folder, name, styleId, from, fast, onFound }) => {
+    if (get().ingest.running) throw new Error('Another import is still running. Let it finish or stop it, then try again.')
+    const where = `“${baseName(folder)}”`
+    const files = await window.studio.scan(folder)
+    if (!files.length) throw new Error(`No photos in ${where}. Choose the folder that holds the original RAW or JPEG files of the shoot.`)
+
+    // Find out what was kept before the long read starts, so a shoot that cannot teach says so at once.
+    let cull: PastCull
+    if ('stars' in from) {
+      cull = cullFromRatings(await window.studio.readRatings(files.map((f) => f.path)), from.stars)
+      if (!cull.marked)
+        throw new Error(
+          `None of the ${files.length} frames in ${where} carries stars Sift can read. In Lightroom Classic, select all photos of this shoot, then Metadata → Save Metadata to Files (Ctrl+S), and try again.`
+        )
+      if (!cull.keptCount) throw new Error(`${cull.marked} frames in ${where} carry stars, but none has ${from.stars} ★ or more. Lower “kept means at least” and try again.`)
+    } else {
+      const delivered = await window.studio.scan(from.delivered, true)
+      if (!delivered.length) throw new Error(`No images in “${baseName(from.delivered)}”. Choose the folder of files you delivered to the client.`)
+      cull = cullFromDelivered(files, delivered.map((f) => f.name))
+      if (!cull.keptCount)
+        throw new Error(
+          `None of the ${delivered.length} delivered files matches an original in ${where} by name. Sift matches IMG_0123-Edit.jpg to IMG_0123.ARW; renamed exports cannot be matched.`
+        )
+    }
+
+    // A shoot started before and interrupted carries on where it stopped, instead of reading every frame again.
     const view = get().view
     if (get().project) await get().putAway()
-    await get().createProject(name, styleId)
+    await get().refreshProjects()
+    const earlier = get().summaries.find((s) => s.name === name)
+    if (earlier) await get().openProject(earlier.id)
+    const reuse = get().project
+    if (!reuse || (reuse.folder !== null && reuse.folder !== folder)) await get().createProject(name, styleId)
+    else get().update((p) => ({ ...p, styleIds: [styleId] }))
     set({ view })
+    const projectId = get().project!.id
+    const readBefore = get().project!.shots.filter((s) => s.analysis).length
+    onFound?.({ frames: files.length, kept: cull.keptCount, notKept: files.length - cull.keptCount, readBefore })
+
     get().setFastImport(fast)
     await get().importFolder(folder)
-    const count = 'stars' in from ? await get().teachFromRatings(from.stars) : await get().teachFromDelivered(from.delivered)
+    if (get().project?.id !== projectId)
+      throw new Error(
+        'Reading stopped because another shoot was opened, so nothing was learned yet. What was read is kept: choose the same folder again to carry on from there, and stay on this screen until it finishes.'
+      )
+    const read = get().project!.shots.filter((s) => s.analysis).length
+    const learnt = applyPastDecisions(get, (s) => cull.kept.get(s.path) ?? null, `${'stars' in from ? 'Lightroom ratings' : 'Delivered files'}: ${name}`)
     await get().putAway()
     set({ view })
-    return count
+    return { frames: files.length, read, ...learnt }
   },
 
   forgetEmotionExample: (name, at) => {

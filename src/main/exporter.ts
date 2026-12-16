@@ -100,20 +100,19 @@ export async function saveFiles(folder: string, files: { name: string; data: Arr
  * that were culled in Lightroom before Sift existed.
  */
 export async function readRatings(paths: string[]): Promise<{ path: string; rating: number | null; label: string | null }[]> {
-  const out: { path: string; rating: number | null; label: string | null }[] = []
-  for (const path of paths) {
+  const one = async (path: string): Promise<{ path: string; rating: number | null; label: string | null }> => {
     const sidecar = sidecarPath(path)
     const source = isRaw(path) ? ((await exists(sidecar)) ? sidecar : null) : path
-    if (!source) {
-      out.push({ path, rating: null, label: null })
-      continue
-    }
+    if (!source) return { path, rating: null, label: null }
     try {
       const tags = (await exiftool.read(source)) as unknown as Record<string, unknown>
-      out.push({ path, rating: typeof tags.Rating === 'number' ? tags.Rating : null, label: typeof tags.Label === 'string' ? tags.Label : null })
+      return { path, rating: typeof tags.Rating === 'number' ? tags.Rating : null, label: typeof tags.Label === 'string' ? tags.Label : null }
     } catch {
-      out.push({ path, rating: null, label: null })
+      return { path, rating: null, label: null }
     }
   }
+  // A few at a time keeps ExifTool's process pool busy; a shoot of 700 frames takes seconds, not minutes.
+  const out: { path: string; rating: number | null; label: string | null }[] = []
+  for (let i = 0; i < paths.length; i += 8) out.push(...(await Promise.all(paths.slice(i, i + 8).map(one))))
   return out
 }
