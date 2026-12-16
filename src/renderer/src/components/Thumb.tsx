@@ -53,6 +53,11 @@ export const Thumb = memo(function Thumb(props: {
       {flag && <span className={`flag ${flag}`} />}
       {marked && <span className="tick">✓</span>}
       {shot.score?.gem && !hide ? <span className="w gem">gem</span> : warning && <span className="w">{WARNING_MARK[warning]}</span>}
+      {shot.claude && shot.decision === null && (
+        <span className={`claude-mark ${shot.claude.decision}`} title={`Claude proposes: ${shot.claude.decision}${shot.claude.note ? ` · ${shot.claude.note}` : ''}`}>
+          C{shot.claude.decision === 'pick' ? '✓' : '✗'}
+        </span>
+      )}
       {shot.rating > 0 && <span className="stars">{'★'.repeat(shot.rating)}</span>}
     </div>
   )

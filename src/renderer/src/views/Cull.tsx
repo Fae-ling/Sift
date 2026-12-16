@@ -19,6 +19,7 @@ const MAIN_FILTERS: { id: Filter; label: string; hint: string }[] = [
 ]
 /** The filters for a particular check, kept in a menu. */
 const MORE_FILTERS: { id: Filter; label: string; hint: string }[] = [
+  { id: 'claude', label: 'Proposed by Claude', hint: 'Frames Claude proposed to pick or reject while helping you cull' },
   { id: 'gems', label: 'Hidden gems', hint: 'Flawed frames that may hold a moment' },
   { id: 'key', label: 'Key people', hint: 'Frames with someone you marked as a key person' },
   { id: 'relook', label: 'Another look', hint: 'After a re-estimate: missed moments, and picks it now questions' },
@@ -33,7 +34,7 @@ const NONE = new Set<string>()
 const time = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 export function Cull(): React.JSX.Element {
-  const { project, selectedId, select, filter, setFilter, decide, acceptSuggestions, setView, chapter, setChapter, setRating, undo, redo, tasteData, setSceneChapter, splitStack, joinStacks, splitScene, joinSceneAbove, deep, cancelDeepRead, relook, marked, setMarked, asking, setAsking, setWhy, settings, chrome, setChrome } = useStore()
+  const { project, selectedId, select, filter, setFilter, decide, acceptSuggestions, acceptClaude, setView, chapter, setChapter, setRating, undo, redo, tasteData, setSceneChapter, splitStack, joinStacks, splitScene, joinSceneAbove, deep, cancelDeepRead, relook, marked, setMarked, asking, setAsking, setWhy, settings, chrome, setChrome } = useStore()
   const [showTriage, setShowTriage] = useState(false)
   const [compare, setCompare] = useState(false)
   const [showRead, setShowRead] = useState(false)
@@ -243,6 +244,7 @@ export function Cull(): React.JSX.Element {
   const picks = shots.filter((s) => s.decision === 'pick').length
   const rejects = shots.filter((s) => s.decision === 'reject').length
   const undecided = shots.length - picks - rejects
+  const proposed = shots.filter((s) => s.claude && s.decision === null).length
   const target = project.brief.targetCount
 
   return (
@@ -310,6 +312,11 @@ export function Cull(): React.JSX.Element {
         <button className={`ghost icon ${chrome.inspector ? 'on' : ''}`} onClick={() => setChrome({ inspector: !chrome.inspector, focus: false })} title="Side panel (Tab). Shift+Tab hides everything but the photo." aria-label="Show the side panel" aria-pressed={chrome.inspector}>
           <Icon name="panel" />
         </button>
+        {proposed > 0 && (
+          <button className="ghost" onClick={() => acceptClaude()} title="Applies Claude's proposals to frames you have not decided yourself">
+            Accept Claude's {proposed} proposal{proposed === 1 ? '' : 's'}
+          </button>
+        )}
         <button className="primary" onClick={() => acceptSuggestions()} disabled={undecided === 0} title="Applies every suggestion to frames you have not decided yourself">
           Accept suggestions
         </button>
@@ -546,6 +553,8 @@ function Inspector({ shot, projectId, hide }: { shot: Shot; projectId: string; h
           </ul>
         </section>
       )}
+
+      {shot.claude && <ClaudeProposal shot={shot} />}
 
       {shot.decision === 'reject' && <WhyRejected shot={shot} />}
 
@@ -1059,6 +1068,30 @@ function WhyRejected({ shot }: { shot: Shot }): React.JSX.Element {
           <input style={{ flex: 1 }} placeholder="Another reason, then Enter" value={other} onChange={(e) => setOther(e.target.value)} aria-label="Another reason" />
         </form>
       )}
+    </section>
+  )
+}
+
+/** What Claude proposed for this frame through the Claude connection, to accept or set aside. */
+function ClaudeProposal({ shot }: { shot: Shot }): React.JSX.Element | null {
+  const { acceptClaude, updateShot } = useStore()
+  if (!shot.claude) return null
+  const { decision, note } = shot.claude
+  return (
+    <section className="claude-proposal">
+      <p className="small">
+        <b>Claude proposes {decision === 'pick' ? 'keeping' : 'rejecting'} it.</b> {note}
+      </p>
+      <div className="row">
+        {shot.decision === null && (
+          <button className="small" onClick={() => acceptClaude([shot.id])}>
+            {decision === 'pick' ? 'Pick it' : 'Reject it'}
+          </button>
+        )}
+        <button className="small ghost" onClick={() => updateShot(shot.id, { claude: undefined })}>
+          Set aside
+        </button>
+      </div>
     </section>
   )
 }

@@ -9,6 +9,8 @@ files:
 asarUnpack:
   - node_modules/exiftool-vendored.exe/**
   - node_modules/exiftool-vendored.pl/**
+# The bridge Claude starts runs on Sift's executable as plain Node, outside the archive.
+  - out/main/**
 win:
   target: nsis
   artifactName: Sift-Setup-${version}.${ext}

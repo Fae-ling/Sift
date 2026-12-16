@@ -4,6 +4,7 @@ import {
   IMAGE_EXTENSIONS,
   styleCacheId,
   type Analysis,
+  type ClaudeAsk,
   type Estimate,
   type Person,
   type Learned,
@@ -16,6 +17,7 @@ import {
   type Shot
 } from '@shared/types'
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
+import { applyMarks } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
@@ -40,7 +42,7 @@ import { digest, emptyGuidance, forgivePriors, GUIDANCE_VERSION, priorOf, toProp
 
 type ViewBase = 'projects' | 'profiles' | 'emotions' | 'training' | 'look' | 'brief' | 'import' | 'cull' | 'story' | 'match' | 'export' | 'learn' | 'settings'
 export type View = ViewBase | 'people' | 'overview' | 'taste' | 'gestures' | 'words' | 'reasons' | 'claude' | 'review'
-export type Filter = 'all' | 'suggested' | 'undecided' | 'picks' | 'rejects' | 'warnings' | 'gems' | 'unkept' | 'must' | 'relook' | 'key'
+export type Filter = 'all' | 'claude' | 'suggested' | 'undecided' | 'picks' | 'rejects' | 'warnings' | 'gems' | 'unkept' | 'must' | 'relook' | 'key'
 
 interface IngestState {
   running: boolean
@@ -158,6 +160,10 @@ interface State {
   updateShot(id: string, patch: Partial<Shot>): void
   decide(ids: string[], decision: Decision): void
   acceptSuggestions(ids?: string[]): void
+  /** Turns Claude's proposals into decisions where nothing is decided yet. */
+  acceptClaude(ids?: string[]): void
+  /** Answers what Claude asked through the Claude connection. */
+  answerClaude(ask: ClaudeAsk): unknown
   importFolder(folder: string): Promise<void>
   cancelIngest(): void
   regroup(sceneGapSec?: number): void
@@ -656,7 +662,7 @@ export const useStore = create<State>((set, get) => ({
   project: null,
   selectedId: null,
   filter: 'all',
-  settings: { hasApiKey: false, model: '', guide: { step: 0, done: true }, askWhy: true },
+  settings: { hasApiKey: false, model: '', guide: { step: 0, done: true }, askWhy: true, claudeLink: false },
   ingest: { running: false, done: 0, total: 0, failed: 0, startedAt: 0 },
   reading: { running: false, done: 0, total: 0 },
   learned: { styles: [], balance: {} },
@@ -907,6 +913,37 @@ export const useStore = create<State>((set, get) => ({
       })
     }))
     noteDecisions(get, count)
+  },
+
+  acceptClaude: (ids) => {
+    const only = ids ? new Set(ids) : null
+    const applies = (s: Shot): boolean => (!only || only.has(s.id)) && s.decision === null && !!s.claude
+    remember(get, set, applies)
+    let count = 0
+    get().update((p) => ({
+      ...p,
+      shots: p.shots.map((s) => {
+        if (!applies(s) || !s.claude) return s
+        count++
+        const { claude, ...rest } = s
+        // Accepted, not chosen by hand: it teaches the taste model as little as an accepted suggestion.
+        return { ...rest, decision: claude.decision, decidedBy: 'accepted' as const, suggestedThen: s.suggestion, blind: undefined }
+      })
+    }))
+    noteDecisions(get, count)
+  },
+
+  answerClaude: (ask) => {
+    const project = get().project
+    if (!project || project.id !== ask.projectId) return null
+    if (ask.kind === 'frames') return project.shots.map(({ analysis: _a, ...rest }) => rest)
+    let changed = 0
+    get().update((p) => {
+      const out = applyMarks(p, ask.marks)
+      changed = out.changed
+      return out.project
+    })
+    return changed
   },
 
   undo: () => swap(get, set, 'undoStack', 'redoStack'),
@@ -1917,6 +1954,8 @@ export function visibleShots(shots: Shot[], filter: Filter, relook?: Relook | nu
     }
     case 'key':
       return shots.filter((s) => s.score?.keyPeople?.length)
+    case 'claude':
+      return shots.filter((s) => s.claude)
     case 'suggested':
       return shots.filter((s) => s.suggestion === 'pick' || s.decision === 'pick')
     case 'undecided':

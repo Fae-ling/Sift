@@ -115,8 +115,14 @@ function Toast(): React.JSX.Element {
   )
 }
 
+/** Answers Claude's questions about the open shoot (only the studio window does). */
+function useClaudeAnswers(): void {
+  useEffect(() => window.studio.claude.onAsk((ask) => void window.studio.claude.answer(ask.id, useStore.getState().answerClaude(ask))), [])
+}
+
 function StudioApp(): React.JSX.Element {
   useLoad()
+  useClaudeAnswers()
   const { view, project, setView, closeProject, emotions, settings, chrome } = useStore()
   // While culling, the menu shrinks to icons so that the photo has the room; it can be opened again.
   const [wide, setWide] = useState(false)

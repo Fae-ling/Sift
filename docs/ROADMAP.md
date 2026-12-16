@@ -47,8 +47,9 @@ brightness evened out, a sample scene first, undo per run). Next, in order:
   marked as proposals and a journal of what was done and which frames it is unsure of.
 - **Delivery ratios per style**, learned from past projects, so the number of suggested
   picks matches what the photographer actually delivers.
-- **Driving Sift from Claude** (an MCP server over the same IPC surface), and checking
-  whether Capture One reads the sidecars' ratings and develop settings.
+- **Checking whether Capture One** reads the sidecars' ratings and develop settings.
+- Built: **Claude can use Sift** (an MCP connection; Claude proposes, the photographer decides).
+  Next: let Claude start a re-score or an import, and use it for the walk-away run.
 
 
 ### Calibration on real shoots

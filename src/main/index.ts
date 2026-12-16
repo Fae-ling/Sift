@@ -7,6 +7,7 @@ import { atmosphere, developStyle, nameFaces, narrativeRead, storyAdvice, styleE
 import { promises as fs } from 'node:fs'
 import { copySelects, exportXmp, readRatings, saveFiles } from './exporter'
 import { applyMatch, readDevelop, undoMatch } from './develop'
+import { installInClaude, linkStatus, stopLink, syncLink } from './claudeLink'
 import { exiftool, extractPreview, savePreview, scanFolder } from './ingest'
 import { appVersion, backupTo, checkForUpdate, downloadAndInstall, installFromFile, listSafetyBackups, restoreFrom, restoreSafetyBackup, safetyBackup, setUpdateToken, startAutoBackup } from './updater'
 import {
@@ -130,9 +131,12 @@ function openWorkshop(section?: string): void {
 }
 
 /** Tells the other windows that a store on disk changed, so they reload it. */
-function changed(sender: Electron.WebContents, name: string): void {
+function changed(sender: Electron.WebContents | null, name: string): void {
   for (const w of BrowserWindow.getAllWindows()) if (w.webContents !== sender && !w.isDestroyed()) w.webContents.send('changed', name)
 }
+
+/** Claude's connection: it asks the studio window, and tells every window when it saved a shoot. */
+const linkSync = (): Promise<void> => syncLink(() => mainWindow, (name) => changed(null, name))
 
 function registerIpc(): void {
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
@@ -196,8 +200,11 @@ function registerIpc(): void {
   ipcMain.handle('settings:set', async (event, patch: Parameters<typeof setSettings>[0]) => {
     const s = await setSettings(patch)
     changed(event.sender, 'settings')
+    if (patch.claudeLink !== undefined) await linkSync()
     return s
   })
+  handle('claude:status', linkStatus)
+  handle('claude:install', installInClaude)
   handle('workshop:open', (section?: string) => openWorkshop(section))
   handle('studio:focus', () => mainWindow?.focus())
   handle('update:check', checkForUpdate)
@@ -247,6 +254,7 @@ void app.whenReady().then(() => {
   registerIpc()
   createWindow()
   startAutoBackup()
+  void linkSync().catch(() => {})
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -254,5 +262,6 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   void exiftool.end()
+  void stopLink()
   if (process.platform !== 'darwin') app.quit()
 })
