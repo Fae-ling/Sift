@@ -51,6 +51,7 @@ const learnedText = (context: string | undefined): string =>
 const briefText = (genre: Genre, b: Brief): string =>
   [
     `Genre: ${genre}`,
+    ...(b.summary?.trim() ? [`The shoot in a line: ${b.summary.trim()}`] : []),
     `Client: ${b.client || 'not given'}`,
     `Client asked for: ${b.clientAsk || 'not given'}`,
     `Photographer's intention: ${b.intention || 'not given'}`,

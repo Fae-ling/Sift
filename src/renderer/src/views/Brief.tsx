@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { STORY_PLANS } from '@shared/storyPlans'
 import type { Beat, Brief as BriefType } from '@shared/types'
 import { useStore } from '../store'
@@ -13,12 +14,13 @@ const FIELDS: { key: keyof BriefType; label: string; hint: string; long?: boolea
   { key: 'deliverables', label: 'Deliverables', hint: 'what gets handed over', placeholder: 'Online gallery, 30x30 album with 40 spreads, 10 vertical crops for social' }
 ]
 
-/** One field of the brief, by key. */
-function Field({ k, first }: { k: keyof BriefType; first?: boolean }): React.JSX.Element {
+/** One field of the brief, by key. A placeholder can be given to show what the style already says. */
+function Field({ k, first, placeholder }: { k: keyof BriefType; first?: boolean; placeholder?: string }): React.JSX.Element {
   const { project, update } = useStore()
   const f = FIELDS.find((x) => x.key === k)!
   if (!project) return <></>
   const set = (value: string): void => update((p) => ({ ...p, brief: { ...p.brief, [k]: value } }))
+  const value = String(project.brief[k] ?? '')
   return (
     <div>
       <label htmlFor={k} style={first ? { marginTop: 0 } : undefined}>
@@ -26,24 +28,45 @@ function Field({ k, first }: { k: keyof BriefType; first?: boolean }): React.JSX
         {f.hint && <span className="hint">{f.hint}</span>}
       </label>
       {f.long ? (
-        <textarea id={k} rows={2} value={String(project.brief[k])} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />
+        <textarea id={k} rows={2} value={value} placeholder={placeholder ?? f.placeholder} onChange={(e) => set(e.target.value)} />
       ) : (
-        <input id={k} value={String(project.brief[k])} placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />
+        <input id={k} value={value} placeholder={placeholder ?? f.placeholder} onChange={(e) => set(e.target.value)} />
       )}
     </div>
   )
 }
 
+/** The optional fields, for counting how many are filled in. */
+const DETAIL_KEYS: (keyof BriefType)[] = ['client', 'deadline', 'deliverables', 'clientAsk', 'intention', 'moodWords', 'references', 'targetCount']
+
 export function Brief(): React.JSX.Element {
-  const { project, update, setView, learned, chooseStyle, notifyUndo } = useStore()
+  const { project, update, setView, learned, chooseStyle, notifyUndo, summaries, refreshProjects } = useStore()
+  useEffect(() => {
+    if (summaries.length === 0) void refreshProjects()
+  }, [])
   if (!project) return <></>
   const set = (patch: Partial<BriefType>): void => update((p) => ({ ...p, brief: { ...p.brief, ...patch } }))
   const setPlan = (storyPlan: Beat[]): void => update((p) => ({ ...p, storyPlan }))
+  const style = learned.styles.find((x) => x.id === project.styleIds[0])
+  const past = summaries.filter((x) => x.id !== project.id).slice(0, 30)
+  const filled = DETAIL_KEYS.filter((k) => !!project.brief[k]).length
+  const musts = project.storyPlan.filter((b) => b.must).length
+
+  // Copies the brief and style of an earlier shoot; the delivery date stays, since it is this shoot's own.
+  const copyFrom = async (id: string): Promise<void> => {
+    const other = await window.studio.projects.load(id)
+    if (!other) return
+    const was = { brief: project.brief, styleIds: project.styleIds, genre: project.genre, balance: project.balance, storyPlan: project.storyPlan }
+    const otherStyle = other.styleIds[0]
+    if (otherStyle && learned.styles.some((x) => x.id === otherStyle)) chooseStyle(otherStyle)
+    update((p) => ({ ...p, brief: { ...other.brief, deadline: p.brief.deadline }, ...(otherStyle ? {} : { storyPlan: other.storyPlan }) }))
+    notifyUndo(`Copied the brief from “${other.name}”.`, () => update((p) => ({ ...p, ...was })))
+  }
+
   return (
     <div className="page">
-      <PageHeader title="Brief" lead="Which style this shoot is, and what it is for. Every suggestion later is made against this." />
+      <PageHeader title="Brief" lead="The style and one line about the shoot are enough to start. Everything else is optional." />
       <section className="card form-section">
-        <h3>The shoot</h3>
         <div className="grid-2">
           <div>
             <label htmlFor="style" style={{ marginTop: 0 }}>Shoot style</label>
@@ -56,13 +79,42 @@ export function Brief(): React.JSX.Element {
               ))}
             </select>
             <p className="field-help">
-              Sets the chapters, the emotions looked for and the balance.{' '}
+              Sets the chapters, the mood and what the cull looks for.{' '}
               <button className="link" onClick={() => void window.studio.openWorkshop('profiles')}>
                 Edit styles
               </button>
             </p>
           </div>
-          <Field k="client" first />
+          {past.length > 0 && (
+            <div>
+              <label htmlFor="copy" style={{ marginTop: 0 }}>
+                Same as a past shoot<span className="hint">optional</span>
+              </label>
+              <select id="copy" value="" onChange={(e) => e.target.value && void copyFrom(e.target.value)}>
+                <option value="">Choose a shoot to copy…</option>
+                {past.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.client ? `${x.name} · ${x.client}` : x.name}
+                  </option>
+                ))}
+              </select>
+              <p className="field-help">Copies its style, client, deliverables and wording. The delivery date stays.</p>
+            </div>
+          )}
+        </div>
+        <label htmlFor="summary">
+          What is this shoot?<span className="hint">one line</span>
+        </label>
+        <input id="summary" value={project.brief.summary ?? ''} placeholder="e.g. Novák wedding, 40 finals, warm and candid" onChange={(e) => set({ summary: e.target.value })} />
+      </section>
+
+      <details className="card form-section">
+        <summary>
+          <b>More detail</b>
+          <span className="faint small"> · optional{filled ? `, ${filled} filled in` : ''}</span>
+        </summary>
+        <div className="grid-2">
+          <Field k="client" />
           <Field k="deadline" />
           <div>
             <label htmlFor="target">
@@ -70,22 +122,25 @@ export function Brief(): React.JSX.Element {
             </label>
             <input id="target" type="number" min={0} value={project.brief.targetCount} onChange={(e) => set({ targetCount: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
           </div>
+          <Field k="deliverables" />
         </div>
-        <Field k="deliverables" />
-      </section>
-
-      <section className="card form-section">
-        <h3>What it is for</h3>
-        <p className="field-help" style={{ marginTop: 0 }}>Keep the client's ask and your own aim apart: where they differ is where the interesting choices are.</p>
+        <p className="field-help">Keep the client's ask and your own aim apart: where they differ is where the interesting choices are.</p>
         <Field k="clientAsk" />
-        <Field k="intention" />
-        <Field k="moodWords" />
+        <Field k="intention" placeholder={style?.feeling ? `From the style: ${style.feeling}` : undefined} />
+        <Field k="moodWords" placeholder={style?.tags.length ? `From the style: ${style.tags.join(', ')}` : undefined} />
         <Field k="references" />
-      </section>
+      </details>
 
-      <section className="card form-section">
+      <details className="card form-section">
+        <summary>
+          <b>Chapters</b>
+          <span className="faint small">
+            {' '}· {project.storyPlan.length} {style ? `from ${style.name}` : 'planned'}
+            {musts ? `, ${musts} not to be missed` : ''}
+          </span>
+        </summary>
         <div className="section-head">
-          <h3 style={{ margin: 0 }}>Story plan</h3>
+          <span />
           <button className="link small" onClick={() => setPlan(STORY_PLANS[project.genre])}>
             Reset to the style's plan
           </button>
@@ -114,7 +169,7 @@ export function Brief(): React.JSX.Element {
           </div>
         ))}
         <button onClick={() => setPlan([...project.storyPlan, { name: 'New chapter', look: '' }])}>Add a chapter</button>
-      </section>
+      </details>
 
       <div className="row" style={{ marginTop: 24 }}>
         <button className="primary" onClick={() => setView(project.shots.length ? 'cull' : 'import')}>
