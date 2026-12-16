@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { applyMarks } from '@shared/claudeTools'
 import type { ClaudeAsk, ClaudeLinkStatus, ClaudeMarkInput, Shot } from '@shared/types'
 import { callTool, type ClaudeSource } from './claudeTools'
+import { exportXmp } from './exporter'
 import { cacheDir, getSettings, listProjects, loadProject, safeId, saveProject } from './store'
 
 /**
@@ -56,6 +57,24 @@ function source(studio: () => BrowserWindow | null, changed: (name: string) => v
       const { width, height } = img.getSize()
       const scale = Math.min(1, LARGE / Math.max(width, height))
       return (scale < 1 ? img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }) : img).toJPEG(85)
+    },
+    handOff: async (project, items) => {
+      const win = studio()
+      const picks = items.filter((i) => i.label === 'Green').length
+      const options = {
+        type: 'question' as const,
+        title: 'Claude asks to hand off',
+        message: `Claude asks to write ratings and labels for "${project.name}" to Lightroom.`,
+        detail: `${picks} pick${picks === 1 ? '' : 's'} (Green) and ${items.length - picks} reject${items.length - picks === 1 ? '' : 's'} (Red) go into the small XMP sidecar files beside the RAW files. The RAW files are never changed.`,
+        buttons: ['Allow', "Don't allow"],
+        defaultId: 1,
+        cancelId: 1
+      }
+      win?.show()
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+      if (response !== 0) return null
+      const r = await exportXmp(items)
+      return { written: r.written, failed: r.failed.length, why: r.failed[0]?.error }
     },
     // Opening a large shoot scores it again, which can take a while.
     act: (action) => ask<unknown>(studio, { kind: 'act', action }, 120_000),

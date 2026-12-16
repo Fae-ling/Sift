@@ -3,6 +3,8 @@
 export type Genre = 'portrait' | 'wedding' | 'event' | 'fashion' | 'other'
 
 export interface Brief {
+  /** What this shoot is, in one line. */
+  summary?: string
   client: string
   /** What the client asked for, in their words. */
   clientAsk: string
@@ -340,6 +342,8 @@ export interface ClaudeMark {
   decision: 'pick' | 'reject'
   /** Why, in a sentence, as Claude put it. */
   note?: string
+  /** Claude was not sure: worth the photographer's own look. */
+  unsure?: boolean
   at: number
 }
 
@@ -348,6 +352,7 @@ export interface ClaudeMarkInput {
   id: string
   decision: 'pick' | 'reject' | 'clear'
   note?: string
+  unsure?: boolean
 }
 
 export interface StoryAdvice {
@@ -397,6 +402,8 @@ export interface Project {
   people?: Person[]
   /** Re-estimates of this project over time. */
   estimates?: Estimate[]
+  /** What Claude noted while working on the shoot through the Claude connection, oldest first. */
+  journal?: { at: number; text: string }[]
   /** Series colour matching: chosen anchors, the master look, and the runs written to sidecars. */
   colourMatch?: ColourMatch
 }
@@ -465,6 +472,9 @@ export type ClaudeAction =
   | { do: 'import'; folder: string; name?: string; style?: string; projectId?: string }
   | { do: 'reestimate'; projectId: string }
   | { do: 'progress' }
+  | { do: 'brief'; projectId: string; brief: Partial<Brief> }
+  | { do: 'check'; projectId: string }
+  | { do: 'journal'; projectId: string; text: string }
 
 export interface UpdateStatus {
   current: string
