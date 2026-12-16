@@ -162,6 +162,16 @@ export async function analyseFaces(preview: HTMLCanvasElement, pixels: ImageData
       (Math.max(...ey) + padY) * gray.h
     )
 
+    // How open each eye is: lid gap over eye width, in pixels so the picture's shape does not matter.
+    const gap = (top: number, bottom: number, a: number, b: number): number => {
+      const W = preview.width
+      const H = preview.height
+      const width = Math.hypot((marks[a].x - marks[b].x) * W, (marks[a].y - marks[b].y) * H)
+      return width > 0 ? Math.hypot((marks[top].x - marks[bottom].x) * W, (marks[top].y - marks[bottom].y) * H) / width : 0
+    }
+    const aperture = Math.round(((gap(159, 145, 33, 133) + gap(386, 374, 362, 263)) / 2) * 1000) / 1000
+    const eyes = [Math.min(...ex) - padX, Math.min(...ey) - padY, Math.max(...ex) + padX, Math.max(...ey) + padY].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000)
+
     // Average a small patch on each cheek for skin colour.
     let r = 0
     let g = 0
@@ -197,6 +207,8 @@ export async function analyseFaces(preview: HTMLCanvasElement, pixels: ImageData
       shapes: SHAPES.map((name) => Math.round(100 * shape(name))),
       yaw: Math.max(-1, Math.min(1, ((marks[NOSE].x - (marks[EDGE_A].x + marks[EDGE_B].x) / 2) / Math.max(1e-6, Math.abs(marks[EDGE_B].x - marks[EDGE_A].x))) * 2)),
       sharpness,
+      eyes,
+      aperture,
       skinHue: skin ? skin[0] : null,
       skinSat: skin ? skin[1] : null
     })

@@ -35,6 +35,18 @@ export interface FaceInfo {
   smile: number
   /** Relative sharpness of the eye region, comparable between frames. */
   sharpness: number
+  /**
+   * Sharpness of the eyes measured on the largest picture the file holds, with the eye band
+   * scaled to a standard width, so close-ups, wide shots and camera bodies compare fairly.
+   * Absent for frames imported before it was measured.
+   */
+  eyeSharpness?: number
+  /** Width of the eye band in the file's own pixels: below the standard width the eye was too small to scale. */
+  eyePixels?: number
+  /** The eye band, in 0..1 image coordinates (x0, y0, x1, y1). */
+  eyes?: number[]
+  /** How open the eyes are: lid gap over eye width, mean of both. About 0.25 to 0.35 open, under 0.1 shut. */
+  aperture?: number
   /** How open the mouth is, 0..1. With a smile, this is a laugh. */
   jawOpen?: number
   /** Cheeks raised and eyes narrowed, 0..1: what separates a felt smile from a posed one. */
@@ -113,6 +125,8 @@ export interface Score {
   exposure: number
   /** null when there are no faces. */
   faces: number | null
+  /** How sharp the eyes are against like-sized faces of the shoot, 0..100; absent when there are no faces. */
+  eyes?: number
   /** Plain-language reasons about craft. */
   notes: string[]
   /** Plain-language reasons about the moment. */
@@ -294,7 +308,7 @@ export interface Estimate {
   moments: number
 }
 
-export type Warning = 'blink' | 'soft' | 'soft-face' | 'clipped' | 'dark' | 'misfire' | 'blurred'
+export type Warning = 'blink' | 'glance' | 'soft' | 'soft-face' | 'clipped' | 'dark' | 'misfire' | 'blurred'
 
 export interface Shot {
   id: string

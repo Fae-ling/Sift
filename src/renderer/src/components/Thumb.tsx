@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { Shot } from '@shared/types'
 import { thumbUrl } from '../analysis/pipeline'
 
-const WARNING_MARK: Record<string, string> = { blink: 'eyes', soft: 'soft', 'soft-face': 'soft', clipped: 'hot', dark: 'dark' }
+const WARNING_MARK: Record<string, string> = { blink: 'eyes', glance: 'down', soft: 'soft', 'soft-face': 'soft', clipped: 'hot', dark: 'dark' }
 
 /** How a thumbnail was clicked: plain, with Ctrl/Cmd (add or remove), or with Shift (a range). */
 export interface ClickMods {

@@ -53,6 +53,7 @@ export function flawsOf(score: Score, a: Analysis): string[] {
   const out: string[] = []
   const w = score.warnings
   if (w.includes('blink')) out.push('closed eyes')
+  if (w.includes('glance')) out.push('eyes looking down')
   if (w.includes('soft-face')) out.push('soft eyes')
   if (w.includes('soft') || w.includes('blurred')) out.push('soft overall')
   if (w.includes('clipped')) out.push('blown highlights')

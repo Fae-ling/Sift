@@ -8,6 +8,10 @@ export interface Gray {
 
 /** Longest edge used for focus measurement: enough to tell critical focus from a near miss. */
 export const ANALYSIS_EDGE = 3200
+/** Longest edge decoded for measuring the eyes: the full picture of nearly any camera. */
+export const FULL_EDGE = 8192
+/** The eye band is scaled to this width before its sharpness is measured, so every eye is judged at one scale. */
+export const EYE_WIDTH = 160
 export const PREVIEW_EDGE = 1600
 export const THUMB_EDGE = 360
 
@@ -148,4 +152,25 @@ export function dHash(src: HTMLCanvasElement): string {
     hex += byte.toString(16).padStart(2, '0')
   }
   return hex
+}
+
+/**
+ * Sharpness of the eyes on the largest picture there is, with the eye band scaled to
+ * EYE_WIDTH pixels wide: a close-up's eyes are scaled down and a wide shot's barely or
+ * not at all, so both are judged on the same amount of detail. Returns the sharpness and
+ * the band's width in the source's own pixels.
+ */
+export function eyeSharpness(src: HTMLCanvasElement, eyes: number[]): { value: number; pixels: number } {
+  const [x0, y0, x1, y1] = eyes
+  const sx = x0 * src.width
+  const sy = y0 * src.height
+  const sw = Math.max(1, (x1 - x0) * src.width)
+  const sh = Math.max(1, (y1 - y0) * src.height)
+  const scale = Math.min(1, EYE_WIDTH / sw)
+  const c = canvas(sw * scale + 2, sh * scale + 2)
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(src, sx - 1 / scale, sy - 1 / scale, sw + 2 / scale, sh + 2 / scale, 0, 0, c.width, c.height)
+  const g = toGray(ctx.getImageData(0, 0, c.width, c.height))
+  return { value: Math.round(laplacianVariance(g, 1, 1, g.w - 1, g.h - 1) * 10) / 10, pixels: Math.round(sw) }
 }

@@ -2,7 +2,7 @@ import type { Analysis, Shot } from '@shared/types'
 import { colorStats } from './color'
 import { analyseBodies, identify } from './body'
 import { analyseFaces } from './faces'
-import { ANALYSIS_EDGE, dHash, loadOriented, PREVIEW_EDGE, resized, rgba, subjectSharpness, THUMB_EDGE, toGray, toJpeg } from './image'
+import { ANALYSIS_EDGE, dHash, eyeSharpness, FULL_EDGE, loadOriented, PREVIEW_EDGE, resized, rgba, subjectSharpness, THUMB_EDGE, toGray, toJpeg } from './image'
 import { classifyShot } from './scoring'
 
 export interface IngestOptions {
@@ -36,7 +36,9 @@ export function faceThumb(preview: HTMLCanvasElement | HTMLImageElement, f: { x:
 export async function ingestShot(projectId: string, shot: Shot, options: IngestOptions = {}): Promise<Ingested> {
   const extracted = await window.studio.extract(projectId, shot.id, shot.path)
   const blob = await (await fetch(extracted.url)).blob()
-  const full = await loadOriented(blob, extracted.applyOrientation, options.fast ? PREVIEW_EDGE : ANALYSIS_EDGE)
+  // The whole picture is decoded once: the eyes are measured on it, everything else on a smaller copy.
+  const largest = await loadOriented(blob, extracted.applyOrientation, options.fast ? PREVIEW_EDGE : FULL_EDGE)
+  const full = resized(largest, ANALYSIS_EDGE)
   const preview = resized(full, PREVIEW_EDGE)
   const thumb = resized(preview, THUMB_EDGE)
 
@@ -45,6 +47,14 @@ export async function ingestShot(projectId: string, shot: Shot, options: IngestO
   const previewPixels = rgba(preview)
   const gray = toGray(full === preview ? previewPixels : rgba(full))
   const faces = await analyseFaces(preview, previewPixels, gray, !options.fast)
+  for (const f of faces) {
+    if (!f.eyes || f.h < 0.05) continue
+    const eye = eyeSharpness(largest, f.eyes)
+    f.eyeSharpness = eye.value
+    f.eyePixels = eye.pixels
+  }
+  // Let the large picture go now rather than when the collector gets round to it.
+  if (largest !== full) largest.width = largest.height = 0
   const analysis: Analysis = {
     sharpness: subjectSharpness(gray),
     hash: dHash(preview),

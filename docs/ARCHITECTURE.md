@@ -66,9 +66,9 @@ reloads it without saving back (`reloadChanged`).
 
 | Module (`src/renderer/src/analysis/`) | Does | Model |
 | --- | --- | --- |
-| `image.ts` | Decode, orient, resize; focus (Laplacian variance); difference hash | none |
+| `image.ts` | Decode, orient, resize; focus (Laplacian variance); eye sharpness on the full picture with the eye band scaled to a standard width; difference hash | none |
 | `color.ts` | Tone and colour statistics, palette, harmony | none |
-| `faces.ts` | Faces: eyes, smile, laugh, head turn, eye sharpness, cheek colour; eye and lip outlines; people boxes for small faces | MediaPipe Face Landmarker, EfficientDet-Lite0 |
+| `faces.ts` | Faces: eyes (and the gap between the lids, to tell a glance from a blink), smile, laugh, head turn, eye sharpness, cheek colour; eye and lip outlines; people boxes for small faces | MediaPipe Face Landmarker, EfficientDet-Lite0 |
 | `segment.ts` | Person, skin (face / body), hair, clothes masks | MediaPipe selfie multiclass |
 | `grouping.ts` | Scenes, stacks, camera clock correction | none |
 | `scoring.ts` | Craft (with composition), emotion weighed by style, rarity, must-have chapters, suggestions, hidden gems, misfires, ultrafast cull; how many frames a moment earns (second keepers, repeats across bursts, the photographer's keep rate) | none |

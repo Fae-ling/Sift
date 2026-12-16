@@ -3,7 +3,7 @@ import { assetsOf, describeFrame, flawsOf } from './describe'
 import { gestureCentroid, leadGesture, type GestureStore } from './gesture'
 import { assetLift, cleanTag, forgiveness, recogniseTags, sceneVector, tagDirections, type Concepts, type ForgivePrior, type ProjectLedger } from './knowledge'
 import { keyPeopleIn } from './people'
-import { centroid, DEFAULT_EMOTION_VALUE, FAMILY_EMOTIONS, readEmotion, toCues, UNNAMED_EMOTION_VALUE, type EmotionRead, type EmotionStore } from './emotion'
+import { centroid, SHAPES, DEFAULT_EMOTION_VALUE, FAMILY_EMOTIONS, readEmotion, toCues, UNNAMED_EMOTION_VALUE, type EmotionRead, type EmotionStore } from './emotion'
 import { featuresOf, predict, reasonsFor, type Model } from './learner'
 import { DEFAULT_LIMITS, type Limits } from './diagnose'
 import { styleBonus, type Feel } from './style'
@@ -143,6 +143,50 @@ function exposureScore(a: Analysis, notes: string[], warnings: Warning[]): numbe
 interface Refs {
   frame: number
   face: number
+  /** The reference for one face: the sharp eyes of faces of about its size, measured the same way. */
+  faceRef?: (f: FaceInfo) => number
+}
+
+/** A face's eye sharpness: measured on the full picture at a standard scale where it was, else on the analysis copy. */
+export const eyeValue = (f: FaceInfo): number => f.eyeSharpness ?? f.sharpness
+
+/** Eyes this shut, with the lids this close (gap over width), are closed rather than lowered. */
+const SHUT_APERTURE = 0.1
+const LOOK_DOWN = [SHAPES.indexOf('eyeLookDownLeft'), SHAPES.indexOf('eyeLookDownRight')]
+
+/**
+ * Open, shut, or looking down. The face model's "blink" rises for both a closed eye and a
+ * downward glance; the gap between the lids, and the model's own "looking down", tell them apart.
+ */
+export function eyesOf(f: FaceInfo): 'open' | 'shut' | 'down' {
+  if (f.blink <= BLINK_LIMIT) return 'open'
+  const down = f.shapes ? Math.max(...LOOK_DOWN.map((i) => f.shapes![i] ?? 0)) / 100 : 0
+  if (f.aperture !== undefined) return f.aperture >= SHUT_APERTURE && down >= 0.3 ? 'down' : 'shut'
+  return down >= 0.5 && f.blink < 0.85 ? 'down' : 'shut'
+}
+
+/** Faces whose eyes count as like-sized: within this factor of each other's height. */
+const SIZE_BAND = 1.6
+
+/**
+ * The reference for a face's eye sharpness: the 90th percentile of the eyes of faces of
+ * about its size, measured the same way, in its scene if there are enough there, else in
+ * the shoot. A small face's eyes hold less detail than a close-up's and are not held to
+ * a close-up's standard.
+ */
+function faceRefs(scene: FaceInfo[], shoot: FaceInfo[], fallback: number): (f: FaceInfo) => number {
+  const cache = new Map<FaceInfo, number>()
+  return (f) => {
+    let v = cache.get(f)
+    if (v !== undefined) return v
+    const like = (g: FaceInfo): boolean => (g.eyeSharpness !== undefined) === (f.eyeSharpness !== undefined) && g.h <= f.h * SIZE_BAND && g.h >= f.h / SIZE_BAND
+    const same = (g: FaceInfo): boolean => (g.eyeSharpness !== undefined) === (f.eyeSharpness !== undefined)
+    const pools = [scene.filter(like), shoot.filter(like), scene.filter(same), shoot.filter(same)]
+    const pool = pools.find((p) => p.length >= 8)
+    v = pool ? percentile(pool.map(eyeValue), 0.9) : fallback
+    cache.set(f, v)
+    return v
+  }
 }
 
 export interface ScoreOptions {
@@ -240,29 +284,44 @@ export function scoreShot(a: Analysis, refs: Refs, options: ScoreOptions, read?:
 
   // Craft of the faces: open eyes and sharp eyes. Expression is not craft.
   let faces: number | null = null
+  let eyeFocus: number | undefined
   if (main.length) {
+    let focusTotal = 0
     let total = 0
     let weight = 0
     let blinks = 0
+    let glances = 0
     let softFaces = 0
     main.forEach((f, i) => {
       const w = weightOf(f)
       const emotion = reads[a.faces.indexOf(f)]
       const explained = (moment?.eyesExplained.has(i) ?? false) || (!!emotion?.name && EYES_CLOSE_IN.includes(emotion.name) && emotion.intensity > 0.3)
-      const eyes = explained ? 1 : 1 - smooth(0.35, 0.7, f.blink)
-      const faceFocus = relativeFocus(f.sharpness, refs.face) / 100
+      const state = eyesOf(f)
+      // A downward glance costs less than shut eyes: it can be the frame of a quiet moment.
+      const eyes = explained ? 1 : state === 'down' ? 0.7 : 1 - smooth(0.35, 0.7, f.blink)
+      const faceFocus = relativeFocus(eyeValue(f), refs.faceRef?.(f) ?? refs.face) / 100
       total += w * (0.55 * eyes + 0.45 * faceFocus)
+      focusTotal += w * faceFocus
       weight += w
-      if (f.blink > BLINK_LIMIT && !explained) blinks++
+      if (state === 'shut' && !explained) blinks++
+      if (state === 'down' && !explained) glances++
       if (faceFocus < 0.4) softFaces++
     })
     faces = (100 * total) / weight
+    eyeFocus = Math.round((100 * focusTotal) / weight)
     if (blinks) {
       warnings.push('blink')
       notes.push(
         main.length === 1
           ? 'Eyes closed, or looking down. A downward glance can be the best frame of a quiet moment, so judge it yourself.'
           : `${blinks} of ${main.length} faces have closed or lowered eyes.`
+      )
+    } else if (glances) {
+      warnings.push('glance')
+      notes.push(
+        main.length === 1
+          ? 'Looking down rather than blinking: the lids are apart. Often the frame of a quiet moment; whether it works is yours to judge.'
+          : `${glances} of ${main.length} faces are looking down rather than blinking.`
       )
     } else if (main.some((f) => f.blink > BLINK_LIMIT)) {
       momentNotes.push('Eyes are closed inside the expression (a laugh, an embrace, tears). That is the moment, not a blink.')
@@ -274,7 +333,7 @@ export function scoreShot(a: Analysis, refs: Refs, options: ScoreOptions, read?:
       notes.push(
         'The eyes are noticeably softer than in the sharpest frames of this scene: focus probably landed elsewhere, or the subject moved.'
       )
-    } else if (relativeFocus(main[0].sharpness, refs.face) > 80) {
+    } else if (relativeFocus(eyeValue(main[0]), refs.faceRef?.(main[0]) ?? refs.face) > 80) {
       notes.push('Critical focus on the eyes.')
     }
   }
@@ -416,7 +475,7 @@ export function scoreShot(a: Analysis, refs: Refs, options: ScoreOptions, read?:
   const overall = momentScore === null ? craft : (1 - balance) * craft + balance * momentScore
   if (ctx.must) momentNotes.push('Belongs to a chapter this style says must not be missed.')
   return {
-    overall, craft, moment: momentScore, focus, exposure, faces, notes, momentNotes, tags, warnings, gem,
+    overall, craft, moment: momentScore, focus, exposure, faces, eyes: eyeFocus, notes, momentNotes, tags, warnings, gem,
     emotion: lead ?? undefined,
     faceEmotions: options.emotions ? reads.map((r) => (r ? (r.name === 'calm' ? null : (r.name ?? 'unnamed')) : null)) : undefined,
     emotionValue,
@@ -446,8 +505,9 @@ const isFlawed = (s: Score): boolean => s.warnings.some((w) => FATAL.includes(w)
 export function scoreAndSuggest(shots: Shot[], options: ScoreOptions): Shot[] {
   const analysed = shots.filter((s) => s.analysis)
   const frameAll = percentile(analysed.map((s) => s.analysis!.sharpness), 0.9)
-  const faceValues = (list: Shot[]): number[] => list.flatMap((s) => mainFaces(s.analysis!.faces).map((f) => f.sharpness))
+  const faceValues = (list: Shot[]): number[] => list.flatMap((s) => mainFaces(s.analysis!.faces).map(eyeValue))
   const faceAll = percentile(faceValues(analysed), 0.9)
+  const shootFaces = analysed.flatMap((s) => mainFaces(s.analysis!.faces))
 
   const byScene = new Map<number, Shot[]>()
   for (const s of analysed) byScene.set(s.sceneId ?? 0, [...(byScene.get(s.sceneId ?? 0) ?? []), s])
@@ -455,9 +515,11 @@ export function scoreAndSuggest(shots: Shot[], options: ScoreOptions): Shot[] {
   for (const [id, list] of byScene) {
     // A scene needs enough frames for its own reference to be trustworthy.
     const faces = faceValues(list)
+    const face = faces.length >= 8 ? percentile(faces, 0.9) : faceAll
     refs.set(id, {
       frame: list.length >= 8 ? percentile(list.map((s) => s.analysis!.sharpness), 0.9) : frameAll,
-      face: faces.length >= 8 ? percentile(faces, 0.9) : faceAll
+      face,
+      faceRef: faceRefs(list.flatMap((s) => mainFaces(s.analysis!.faces)), shootFaces, face)
     })
   }
 
