@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Estimate, ProjectSummary } from '@shared/types'
 import { ledgerEntries, mergedLedger, reasonCounts, vocabulary, emptyReasons, type LedgerEntry } from '../analysis/knowledge'
 import { leanings, MIN_TESTED_PAIRS } from '../analysis/learner'
+import { share, totalOf, type Judge, type Scorecard as Card, type Tally } from '../analysis/scorecard'
 import { PageHeader } from '../components/PageHeader'
 import { useStore, type View } from '../store'
 
@@ -111,6 +112,71 @@ export function Overview(): React.JSX.Element {
 
 // --- your eye ---------------------------------------------------------------------
 
+const JUDGE_NAMES: Record<Judge, string> = { sift: "Sift's suggestions", claude: "Claude's proposals", read: "Claude's in-app reads" }
+
+const ratio = (a: number, b: number): string => (b ? `${share(a, b)}%` : '–')
+
+/** One project's scorecard in a few words, for its row. */
+function cardLine(c: Card | undefined): string {
+  const t = c?.frames.sift
+  return t && t.keepers ? ` · Sift found ${ratio(t.found, t.keepers)} of your keepers` : ''
+}
+
+/** How often each judge would have made your own calls, over every shoot. */
+function Scorecard({ cards }: { cards: Record<string, Card> }): React.JSX.Element | null {
+  const total = totalOf(Object.values(cards))
+  if (!total.hand) return null
+  const rows: { name: string; frames?: Tally; moments?: Tally }[] = (['sift', 'claude', 'read'] as Judge[])
+    .filter((j) => total.frames[j])
+    .map((j) => ({ name: JUDGE_NAMES[j], frames: total.frames[j], moments: total.moments[j] }))
+  if (total.siftUnprompted) rows.splice(1, 0, { name: 'Sift, where nothing was shown', frames: total.siftUnprompted })
+  const tip = (t: Tally | undefined, part: 'found' | 'kept'): string =>
+    t ? (part === 'found' ? `${t.found} of ${t.keepers} frames you kept` : `${t.kept} of ${t.calls} keep calls`) : ''
+  return (
+    <>
+      <h2>Scorecard</h2>
+      <p className="muted small">
+        Over {total.hand} choices you made by hand in {Object.keys(cards).length} shoot{Object.keys(cards).length === 1 ? '' : 's'}. Accepted suggestions and proposals are left out: they would only agree with themselves.
+        Missed keepers are frames you kept that the judge would have dropped; wasted picks are frames it would have kept that you dropped.
+      </p>
+      <table className="scorecard small">
+        <thead>
+          <tr>
+            <th />
+            <th title="Of the frames you kept, how many it said to keep">Found your keepers</th>
+            <th title="Of the frames it said to keep, how many you kept">Its keeps you kept</th>
+            <th title="Bursts where it kept something exactly when you did">Same call per moment</th>
+            <th>Frames</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name}>
+              <td>{r.name}</td>
+              <td title={tip(r.frames, 'found')}>{r.frames ? ratio(r.frames.found, r.frames.keepers) : '–'}</td>
+              <td title={tip(r.frames, 'kept')}>{r.frames ? ratio(r.frames.kept, r.frames.calls) : '–'}</td>
+              <td>{r.moments ? ratio(r.moments.agreed, r.moments.decided) : '–'}</td>
+              <td className="faint">{r.frames?.decided ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {total.claudeMisses.length > 0 && (
+        <details className="small" style={{ marginTop: 8 }}>
+          <summary>Where you overruled Claude ({total.claudeMisses.length} most recent)</summary>
+          <ul>
+            {total.claudeMisses.map((m, i) => (
+              <li key={i}>
+                {m.frame}: Claude proposed {m.proposed === 'pick' ? 'keeping' : 'rejecting'} it{m.note ? ` ("${m.note}")` : ''}; you {m.proposed === 'pick' ? 'rejected' : 'kept'} it.
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
+
 export function Taste(): React.JSX.Element {
   const { taste, tasteData, setBlindBursts, relearn, forgetLearning, setIgnoredMeasurement, forgetProjectDecisions, notify } = useStore()
   const [confirm, setConfirm] = useState(false)
@@ -154,6 +220,7 @@ export function Taste(): React.JSX.Element {
           Still gathering evidence: {taste.report.testedPairs} of {MIN_TESTED_PAIRS} comparisons from set-aside bursts so far. Until then the built-in rules decide.
         </p>
       )}
+      <Scorecard cards={tasteData.cards ?? {}} />
       <label className="check">
         <input type="checkbox" checked={tasteData.blindBursts} onChange={(e) => setBlindBursts(e.target.checked)} />
         <span>Show about one moment in ten without a suggestion, so my unprompted choice can be learned from</span>
@@ -188,7 +255,7 @@ export function Taste(): React.JSX.Element {
       <div className="list">
         {projects.length === 0 && <p className="faint small">No projects yet.</p>}
         {projects.map(([id, p]) => (
-          <Row key={id} title={names[id] ?? 'A deleted project'} detail={`${p.examples.length} frames · ${p.genre} · ${new Date(p.updatedAt).toLocaleDateString()}`}>
+          <Row key={id} title={names[id] ?? 'A deleted project'} detail={`${p.examples.length} frames · ${p.genre} · ${new Date(p.updatedAt).toLocaleDateString()}${cardLine(tasteData.cards?.[id])}`}>
             <button className="ghost sm" onClick={() => void forgetProjectDecisions(id).then(() => notify('Forgotten. A copy was saved first: Settings, Your data, Restore.'))}>
               Forget
             </button>

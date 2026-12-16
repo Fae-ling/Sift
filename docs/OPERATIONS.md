@@ -45,6 +45,11 @@ the editor's read gets. Claude can see Match colour and Ultrafast cull but not r
 since both write. A decision you make on a burst shown without a suggestion, while Claude's
 proposal was showing on it, no longer counts as unprompted.
 
+Claude's proposals stay on the frame after you decide, so Sift can count how often Claude
+was right (Workshop, Your eye, *Scorecard*) and the taste model can learn how much to lean
+on them. Accepted proposals and proposals made after you had decided are not counted.
+`photographer_taste` gives Claude the scorecard and the frames where you overruled it.
+
 For the brief and the evening's work: `set_brief` fills the brief from a sentence or two,
 `check_brief` measures the picks against the target count and the must-have chapters,
 `propose` can mark a frame *unsure* (filter *Claude was unsure*, badge C?), and `add_note`
