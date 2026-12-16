@@ -16,12 +16,14 @@ import {
   type Project,
   type ProjectSummary,
   type Settings,
-  type Shot
+  type Shot,
+  type XmpItem
 } from '@shared/types'
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
-import { applyMarks, briefCheck } from '@shared/claudeTools'
+import { applyMarks, briefCheck, markSent } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
 import { closeCalls, COMPARE_CHUNK } from './analysis/compare'
+import { outcomeOf } from './analysis/outcome'
 import { keepingOf, scorecardOf, totalOf, sayTally, type Keeping } from './analysis/scorecard'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
@@ -301,6 +303,10 @@ interface State {
   /** Changes the brief; a change to its Want or Avoid tags re-scores the shoot. */
   setBrief(patch: Partial<Brief>): void
   readShoot(): Promise<void>
+  /** Keeps what a hand-off wrote to each sidecar. */
+  recordSent(items: XmpItem[], failed: string[]): void
+  /** Reads the sidecars back after the Lightroom edit and learns from what changed. */
+  readBackLightroom(): Promise<{ confirmed: number; dropped: number; rescued: number; read: number }>
   /** Shows Claude the close-call bursts side by side at preview size and folds its choices in. */
   compareCloseCalls(): Promise<void>
   cancelRead(): void
@@ -740,6 +746,12 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
         if (action.do === 'brief' && (action.brief.want || action.brief.avoid)) rescore(get)
       } else await window.studio.projects.save(change(await window.studio.projects.load(action.projectId)), false)
       return action.do === 'brief' ? { saved: true, brief: change(await shootFor(get, action.projectId)).brief } : { saved: true }
+    }
+    case 'sent': {
+      const change = (p: Project): Project => markSent(p, action.items)
+      if (get().project?.id === action.projectId) get().update(change)
+      else await window.studio.projects.save(change(await window.studio.projects.load(action.projectId)), false)
+      return { saved: true }
     }
     case 'check':
       return briefCheck(await shootFor(get, action.projectId))
@@ -1378,6 +1390,37 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
+  recordSent: (items, failed) => get().update((p) => markSent(p, items, failed)),
+
+  readBackLightroom: async () => {
+    const project = get().project
+    const none = { confirmed: 0, dropped: 0, rescued: 0, read: 0 }
+    if (!project) return none
+    const decided = project.shots.filter((s) => s.decision !== null)
+    if (!decided.length) return none
+    const now = new Map((await window.studio.readRatings(decided.map((s) => s.path))).map((r) => [r.path, r]))
+    const at = Date.now()
+    const counts = { ...none }
+    get().update((p) => ({
+      ...p,
+      shots: p.shots.map((s) => {
+        const r = now.get(s.path)
+        if (!r || s.decision === null) return s
+        if (r.rating !== null || r.label !== null) counts.read++
+        const later = outcomeOf(s, r, at)
+        if (later) counts[later.outcome]++
+        if (!later && !s.later) return s
+        if (!later) {
+          const { later: _l, ...rest } = s
+          return rest
+        }
+        return { ...s, later }
+      })
+    }))
+    get().relearn()
+    return counts
+  },
+
   compareCloseCalls: async () => {
     const start = get().project
     if (!start || get().comparing.running || get().reading.running) return
@@ -1435,7 +1478,7 @@ export const useStore = create<State>((set, get) => ({
     const project = get().project
     let learning = get().tasteData
     if (project) {
-      const examples = examplesOf(project.shots)
+      const examples = examplesOf(project.shots, new Set(project.storyOrder ?? []))
       const projects = { ...learning.projects }
       // The open project's examples replace its earlier ones, so a change of mind is learned too.
       if (examples.length) projects[project.id] = { genre: project.genre, updatedAt: Date.now(), examples }
@@ -2108,7 +2151,7 @@ export const useStore = create<State>((set, get) => ({
       for (const [i, summary] of list.entries()) {
         const p = await window.studio.projects.load(summary.id)
         const scored = scoreAndSuggest(p.shots, scoring(p, learned))
-        const examples = examplesOf(scored)
+        const examples = examplesOf(scored, new Set(p.storyOrder ?? []))
         if (examples.length) learning.projects[p.id] = { genre: p.genre, updatedAt: p.updatedAt, examples }
         const card = scorecardOf(p.shots, p.updatedAt)
         if (card.hand) learning.cards = { ...(learning.cards ?? {}), [p.id]: card }

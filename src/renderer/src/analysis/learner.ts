@@ -21,6 +21,7 @@
 import type { Genre, Shot } from '@shared/types'
 import { readMoment } from './scoring'
 import type { Scorecard } from './scorecard'
+import { confirmed, finalDecision } from './outcome'
 
 /** Bump when the feature list changes: older stored examples are then set aside. */
 export const FEATURE_VERSION = 2
@@ -178,8 +179,23 @@ function weightOf(shot: Shot): number {
   return shot.decidedBy === 'accepted' ? 0.3 : 1
 }
 
-/** Turns a project's decisions into examples. Bursts nothing was decided in teach nothing. */
-export function examplesOf(shots: Shot[]): Example[] {
+/** How much more a frame kept to the end counts than a first-pass pick, and a later correction than a first decision. */
+export const LATER_WEIGHT = { confirmed: 2, corrected: 2 }
+
+/**
+ * Turns a project's decisions into examples. Bursts nothing was decided in teach nothing.
+ * What happened after the cull is stronger evidence than the cull: a frame in the story or
+ * rated up later counts double, and a pick later dropped (or a reject later rescued) in
+ * Lightroom is learned as the correction, at double weight.
+ */
+export function examplesOf(input: Shot[], sequence: Set<string> = new Set()): Example[] {
+  const shots = input.map((s) => {
+    const final = finalDecision(s)
+    return final === s.decision ? s : { ...s, decision: final }
+  })
+  // A story holding nearly every pick says nothing about which picks mattered most.
+  const picks = shots.filter((s) => s.decision === 'pick').length
+  const story = sequence.size && sequence.size < 0.9 * picks ? sequence : new Set<string>()
   const stacks = new Map<number, Shot[]>()
   for (const s of shots) if (s.analysis && s.score) stacks.set(s.stackId ?? 0, [...(stacks.get(s.stackId ?? 0) ?? []), s])
   const out: Example[] = []
@@ -195,7 +211,7 @@ export function examplesOf(shots: Shot[]): Example[] {
         x,
         y: s.decision === 'pick' ? 1 : s.decision === 'reject' ? 0 : -1,
         // A frame left undecided beside a pick was passed over: weaker evidence than a reject.
-        w: s.decision === null ? 0.5 : weightOf(s),
+        w: s.decision === null ? 0.5 : s.later && s.later.outcome !== 'confirmed' ? LATER_WEIGHT.corrected : weightOf(s) * (confirmed(s, story) ? LATER_WEIGHT.confirmed : 1),
         stack: id,
         h: s.score!.rules ?? s.score!.overall,
         blind: s.blind || undefined

@@ -1,4 +1,4 @@
-import type { ClaudeMarkInput, Project, Shot } from './types'
+import type { ClaudeMarkInput, Project, Shot, XmpItem } from './types'
 
 /**
  * What Claude can do in Sift, as MCP tool definitions. The bridge Claude starts
@@ -240,3 +240,10 @@ export function briefCheck(project: Project): Record<string, unknown> {
   }
 }
 
+
+/** Records on each frame what a hand-off wrote to its sidecar; frames whose sidecar could not be written are left alone. */
+export function markSent<P extends { shots: Shot[] }>(project: P, items: XmpItem[], failed: string[] = [], at = Date.now()): P {
+  const skip = new Set(failed)
+  const byPath = new Map(items.filter((i) => !skip.has(i.path)).map((i) => [i.path, i]))
+  return { ...project, shots: project.shots.map((s) => (byPath.has(s.path) ? { ...s, sent: { rating: byPath.get(s.path)!.rating, label: byPath.get(s.path)!.label, at } } : s)) }
+}

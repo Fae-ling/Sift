@@ -3,9 +3,11 @@ import type { ExportResult, XmpItem } from '@shared/types'
 import { useStore } from '../store'
 import { PageHeader } from '../components/PageHeader'
 import { starsFor } from '@shared/claudeTools'
+import { CONFIRM_STARS } from '../analysis/outcome'
 
 export function Export(): React.JSX.Element {
-  const { project, notify } = useStore()
+  const { project, notify, recordSent, readBackLightroom } = useStore()
+  const [back, setBack] = useState<{ confirmed: number; dropped: number; rescued: number; read: number } | null>(null)
   const [includeRejects, setIncludeRejects] = useState(true)
   const [autoStars, setAutoStars] = useState(false)
   const [result, setResult] = useState<{ kind: string; r: ExportResult } | null>(null)
@@ -57,7 +59,15 @@ export function Export(): React.JSX.Element {
       </label>
 
       <div className="row" style={{ marginTop: 16 }}>
-        <button className="primary" disabled={busy || items.length === 0} onClick={() => void run('sidecars', () => window.studio.exportXmp(items))}>
+        <button className="primary" disabled={busy || items.length === 0} onClick={() =>
+            void run('sidecars', async () => {
+              const r = await window.studio.exportXmp(items)
+              // Kept, so a later read-back can tell your Lightroom changes from what Sift wrote.
+              recordSent(items, r.failed.map((f) => f.path))
+              return r
+            })
+          }
+        >
           Write ratings for {items.length} photos
         </button>
         <button
@@ -96,6 +106,40 @@ export function Export(): React.JSX.Element {
         </li>
         <li>Filter by the Green label (or by stars) to see only your picks, and start editing.</li>
       </ol>
+      <h2>After your edit</h2>
+      <p className="muted">
+        What you do in Lightroom says more about your taste than the first pass. In Lightroom, select the photos and choose Metadata → Save Metadata to Files (Ctrl+S); then read them back here.
+        A pick you rate {CONFIRM_STARS} stars or more counts double; a pick you label Red, or a reject you rate or label Green, is learned as the correction. Frames you put in the story count double too.
+      </p>
+      <div className="row">
+        <button
+          disabled={busy || picks.length + rejects.length === 0}
+          onClick={() =>
+            void (async () => {
+              setBusy(true)
+              try {
+                setBack(await readBackLightroom())
+              } catch (err) {
+                notify(`Could not read the sidecars: ${(err as Error).message}`)
+              } finally {
+                setBusy(false)
+              }
+            })()
+          }
+        >
+          Learn from my Lightroom edit
+        </button>
+      </div>
+      {back && (
+        <div className="note teach">
+          <p>
+            {back.read === 0
+              ? 'No ratings or labels found. Save the metadata to files in Lightroom first.'
+              : `${back.confirmed} pick${back.confirmed === 1 ? '' : 's'} confirmed, ${back.dropped} dropped later, ${back.rescued} reject${back.rescued === 1 ? '' : 's'} rescued. Learned from.`}
+          </p>
+        </div>
+      )}
+
       <div className="note">
         <p className="small muted">
           Colour labels are matched by name. If a label shows up white in Lightroom, your label set uses different

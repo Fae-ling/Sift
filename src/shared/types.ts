@@ -357,6 +357,18 @@ export interface Shot {
   claude?: ClaudeMark
   /** What Claude said when it compared this frame's burst side by side at preview size (a close call). */
   compare?: CompareMark
+  /** The rating and label Sift wrote to the sidecar at hand-off, to tell later Lightroom changes from its own. */
+  sent?: { rating: number; label: string | null; at: number }
+  /** What became of the decision after the cull: confirmed by a later rating, dropped or rescued in Lightroom. */
+  later?: LaterOutcome
+}
+
+/** What a decision turned out to be once the photographer had edited in Lightroom. */
+export interface LaterOutcome {
+  outcome: 'confirmed' | 'dropped' | 'rescued'
+  rating: number | null
+  label: string | null
+  at: number
 }
 
 /** Claude's side-by-side verdict on one frame of a close-call burst. */
@@ -514,6 +526,8 @@ export type ClaudeAction =
   | { do: 'check'; projectId: string }
   | { do: 'journal'; projectId: string; text: string }
   | { do: 'taste' }
+  /** The ratings and labels written at a hand-off, kept to tell later Lightroom changes from Sift's own. */
+  | { do: 'sent'; projectId: string; items: XmpItem[] }
 
 export interface UpdateStatus {
   current: string

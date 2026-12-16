@@ -32,7 +32,7 @@ reloads it without saving back (`reloadChanged`).
 | 3 Cull | `views/Cull.tsx` | Decide per moment: ultrafast cull, filters, compare, undo, style, balance, teaching emotions on faces, scene chapters, Cull with Claude |
 | 4 Story | `views/Story.tsx` | Sequence picks, chapter coverage, "Your eye", picture editor's opinion |
 | Match colour | `views/Match.tsx` | One anchor per scene, edited in Lightroom, copied to the scene's picks with brightness evened out (`analysis/match.ts`, `src/main/develop.ts`); one scene as a sample first; undo per run |
-| 5 Hand off | `views/Export.tsx` | Ratings and labels to XMP; copy picks |
+| 5 Hand off | `views/Export.tsx` | Ratings and labels to XMP; copy picks; learn from the Lightroom edit afterwards |
 | Workshop: overview | `views/Workshop.tsx` | Everything learned at a glance; re-estimate all projects |
 | Workshop: your eye, gestures, words, mistakes and reasons, Claude | `views/Workshop.tsx` | Look through what was learned; remove it or switch it off |
 | Workshop: review with Claude | `views/Review.tsx` | See what Claude is sent; ask for a review; approve proposals; see whether they helped; remove guidance |
@@ -83,6 +83,7 @@ reloads it without saving back (`reloadChanged`).
 | `style.ts` | Shoot styles: chapters, emotion weights and how decisions shift them, measured profile, atmosphere words | none |
 | `learner.ts` | The photographer's taste: examples, training, held-back self-check | linear model, trained locally |
 | `compare.ts` | Close calls: undecided bursts whose best frames are within 10 points, or where rules and taste disagree, for Claude to compare side by side | none |
+| `outcome.ts` | What became of a decision after the cull: confirmed, dropped or rescued in Lightroom; the photographer's final word | none |
 | `scorecard.ts` | How often Sift's suggestions, Claude's proposals and the in-app reads made the photographer's own calls: missed keepers, wasted picks, per moment | none |
 | `training.ts` | Personal norms, editing habits, house look, feedback; turns them into limits | none |
 | `reading.ts` | Runs the whole diagnosis on one preview (used by the cull and Training) | uses the above |
