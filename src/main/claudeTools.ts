@@ -1,5 +1,5 @@
-import type { ClaudeAction, ClaudeMarkInput, Project, ProjectSummary, Shot } from '@shared/types'
-import type { ToolResult } from '@shared/claudeTools'
+import type { Brief, ClaudeAction, ClaudeMarkInput, Project, ProjectSummary, Shot, XmpItem } from '@shared/types'
+import { starsFor, type ToolResult } from '@shared/claudeTools'
 
 /** What the tools need from the app; the main process gives the real thing, tests a fake. */
 export interface ClaudeSource {
@@ -13,6 +13,8 @@ export interface ClaudeSource {
   propose(projectId: string, marks: ClaudeMarkInput[]): Promise<number>
   /** Starts work in the studio window; null when there is no window to do it. */
   act(action: ClaudeAction): Promise<unknown>
+  /** Writes ratings and labels to sidecars once the photographer allows it on screen; null if they did not. */
+  handOff(project: Project, items: XmpItem[]): Promise<{ written: number; failed: number; why?: string } | null>
 }
 
 const text = (value: unknown): ToolResult => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] })
@@ -65,6 +67,16 @@ export function frameRow(s: Shot): Record<string, unknown> {
     const notes = [...s.score.notes, ...s.score.momentNotes].slice(0, 3)
     if (notes.length) row.notes = notes
     if (s.score.happening) row.happening = s.score.happening
+    if (s.score.learned !== undefined) row.learned = Math.round(s.score.learned)
+    if (s.score.rules !== undefined) row.rules = Math.round(s.score.rules)
+    if (s.score.learnedWhy?.length) row.learnedWhy = s.score.learnedWhy
+    if (s.score.emotion) row.emotion = s.score.emotion.name
+    if (s.score.gesture) row.gesture = s.score.gesture.name
+    if (s.score.keyPeople?.length) row.keyPeople = s.score.keyPeople
+    if (s.score.assets?.length) row.brings = s.score.assets
+    if (s.score.flaws?.length) row.against = s.score.flaws
+    if (s.score.tradeoff) row.tradeoff = s.score.tradeoff
+    if (s.score.must) row.mustHaveChapter = true
   }
   if (s.read?.note) row.read = s.read.note
   if (s.chapter) row.chapter = s.chapter
@@ -83,6 +95,20 @@ const count = (shots: Shot[]): Record<string, number> => ({
   proposed: shots.filter((s) => s.claude).length
 })
 
+/** Where the Match colour step stands: Claude can see it, not run it (it writes develop settings). */
+function colourState(project: Project): Record<string, unknown> | string {
+  const cm = project.colourMatch
+  if (!cm || (!cm.runs.length && !cm.master && !Object.keys(cm.anchors).length)) return 'not used yet'
+  const last = cm.runs.at(-1)
+  return {
+    anchorsChosenByHand: Object.keys(cm.anchors).length,
+    masterLook: cm.master ? cm.master.split(/[\\/]/).pop() : undefined,
+    scenesMatched: [...new Set(cm.runs.filter((r) => !r.undone).flatMap((r) => r.sceneIds))],
+    onlyTheSampleSoFar: cm.runs.every((r) => r.sample || r.undone) || undefined,
+    lastRun: last ? new Date(last.at).toISOString().slice(0, 10) : undefined
+  }
+}
+
 export function overview(project: Project, shots: Shot[], live: boolean): Record<string, unknown> {
   const scenes = new Map<number, Shot[]>()
   for (const s of [...shots].sort((a, b) => a.time - b.time)) scenes.set(s.sceneId ?? 0, [...(scenes.get(s.sceneId ?? 0) ?? []), s])
@@ -91,6 +117,8 @@ export function overview(project: Project, shots: Shot[], live: boolean): Record
     name: project.name,
     genre: project.genre,
     brief: project.brief,
+    storyPlan: project.storyPlan?.length ? project.storyPlan : undefined,
+    colourMatch: colourState(project),
     ...count(shots),
     scores: live ? 'included' : 'not available: the shoot is not open in Sift. Ask the photographer to open it for scores.',
     scenes: [...scenes].map(([scene, list]) => ({
@@ -114,6 +142,16 @@ const SHOW: Record<string, (s: Shot) => boolean> = {
 }
 
 type Args = Record<string, unknown>
+
+const BRIEF_TEXT = ['summary', 'client', 'clientAsk', 'intention', 'moodWords', 'references', 'deliverables', 'deadline'] as const
+
+/** What the Hand off page would write: picks Green with their stars, rejects Red. */
+export function handOffItems(shots: Shot[], includeRejects: boolean, startingStars: boolean): XmpItem[] {
+  return [
+    ...shots.filter((s) => s.decision === 'pick').map((s) => ({ path: s.path, rating: s.rating || (startingStars ? starsFor(s.score?.overall ?? 0) : 0), label: 'Green' })),
+    ...(includeRejects ? shots.filter((s) => s.decision === 'reject').map((s) => ({ path: s.path, rating: 0, label: 'Red' })) : [])
+  ]
+}
 
 /** What the window answered: a summary, or why it could not. */
 function acted(answer: unknown): ToolResult {
@@ -172,7 +210,7 @@ async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolRes
         const decision = m.decision
         if (decision !== 'pick' && decision !== 'reject' && decision !== 'clear') throw new ToolError(`decision must be pick, reject or clear, not ${String(decision)}.`)
         const note = typeof m.note === 'string' && m.note.trim() ? m.note.trim().slice(0, 300) : undefined
-        return { id: findFrame(shots, str(m.frame, 'frame')).id, decision, note }
+        return { id: findFrame(shots, str(m.frame, 'frame')).id, decision, note, unsure: m.unsure === true || undefined }
       })
       const changed = await src.propose(id, input)
       return text(`${changed} proposal${changed === 1 ? '' : 's'} recorded in "${shootName}". The photographer sees them in Sift and decides.`)
@@ -194,6 +232,34 @@ async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolRes
     }
     case 'progress':
       return acted(await src.act({ do: 'progress' }))
+    case 'set_brief': {
+      const { id } = await findShoot(src, args.shoot)
+      const brief: Partial<Brief> = {}
+      for (const key of BRIEF_TEXT) if (typeof args[key] === 'string') brief[key] = (args[key] as string).trim().slice(0, 2000)
+      if (typeof args.targetCount === 'number' && args.targetCount >= 0) brief.targetCount = Math.round(args.targetCount)
+      if (!Object.keys(brief).length) throw new ToolError('Give at least one field of the brief.')
+      return acted(await src.act({ do: 'brief', projectId: id, brief }))
+    }
+    case 'check_brief': {
+      const { id } = await findShoot(src, args.shoot)
+      return acted(await src.act({ do: 'check', projectId: id }))
+    }
+    case 'photographer_taste':
+      return acted(await src.act({ do: 'taste' }))
+    case 'add_note': {
+      const { id } = await findShoot(src, args.shoot)
+      return acted(await src.act({ do: 'journal', projectId: id, text: str(args.text, 'text').slice(0, 4000) }))
+    }
+    case 'hand_off': {
+      const { id } = await findShoot(src, args.shoot)
+      const { project, shots } = await shotsOf(src, id)
+      const items = handOffItems(shots, args.includeRejects !== false, args.startingStars === true)
+      if (!items.length) throw new ToolError('Nothing is picked or rejected in this shoot yet.')
+      const done = await src.handOff(project, items)
+      if (!done) return text('The photographer did not allow the hand-off this time. Nothing was written.')
+      if (!done.written) throw new ToolError(`Nothing could be written: ${done.why ?? 'unknown reason'}`)
+      return text(`Wrote ratings and labels for ${done.written} frame${done.written === 1 ? '' : 's'} to their sidecars${done.failed ? `; ${done.failed} could not be written (${done.why})` : ''}. In Lightroom Classic: select them, then Metadata > Read Metadata from Files.`)
+    }
     default:
       throw new ToolError(`Unknown tool: ${name}`)
   }

@@ -20,6 +20,7 @@ const MAIN_FILTERS: { id: Filter; label: string; hint: string }[] = [
 /** The filters for a particular check, kept in a menu. */
 const MORE_FILTERS: { id: Filter; label: string; hint: string }[] = [
   { id: 'claude', label: 'Proposed by Claude', hint: 'Frames Claude proposed to pick or reject while helping you cull' },
+  { id: 'unsure', label: 'Claude was unsure', hint: 'Frames Claude asked you to look at yourself' },
   { id: 'gems', label: 'Hidden gems', hint: 'Flawed frames that may hold a moment' },
   { id: 'key', label: 'Key people', hint: 'Frames with someone you marked as a key person' },
   { id: 'relook', label: 'Another look', hint: 'After a re-estimate: missed moments, and picks it now questions' },
@@ -38,6 +39,7 @@ export function Cull(): React.JSX.Element {
   const [showTriage, setShowTriage] = useState(false)
   const [compare, setCompare] = useState(false)
   const [showRead, setShowRead] = useState(false)
+  const [showNotes, setShowNotes] = useState(false)
   const stripRef = useRef<HTMLDivElement>(null)
 
   const shots = useMemo(() => project?.shots.filter((s) => s.analysis) ?? [], [project?.shots])
@@ -312,6 +314,11 @@ export function Cull(): React.JSX.Element {
         <button className={`ghost icon ${chrome.inspector ? 'on' : ''}`} onClick={() => setChrome({ inspector: !chrome.inspector, focus: false })} title="Side panel (Tab). Shift+Tab hides everything but the photo." aria-label="Show the side panel" aria-pressed={chrome.inspector}>
           <Icon name="panel" />
         </button>
+        {(project.journal?.length ?? 0) > 0 && (
+          <button className={`ghost ${showNotes ? 'on' : ''}`} onClick={() => setShowNotes((v) => !v)} title="What Claude noted while working on this shoot" aria-expanded={showNotes}>
+            Claude's notes
+          </button>
+        )}
         {proposed > 0 && (
           <button className="ghost" onClick={() => acceptClaude()} title="Applies Claude's proposals to frames you have not decided yourself">
             Accept Claude's {proposed} proposal{proposed === 1 ? '' : 's'}
@@ -322,6 +329,7 @@ export function Cull(): React.JSX.Element {
         </button>
       </div>
 
+      {showNotes && project.journal && <ClaudeNotes notes={project.journal} />}
       {showRead && <ReadPanel />}
       {showTriage && <TriagePanel onDone={() => setShowTriage(false)} />}
 
@@ -1080,7 +1088,7 @@ function ClaudeProposal({ shot }: { shot: Shot }): React.JSX.Element | null {
   return (
     <section className="claude-proposal">
       <p className="small">
-        <b>Claude proposes {decision === 'pick' ? 'keeping' : 'rejecting'} it.</b> {note}
+        <b>Claude proposes {decision === 'pick' ? 'keeping' : 'rejecting'} it{shot.claude.unsure ? ', but is unsure' : ''}.</b> {note}
       </p>
       <div className="row">
         {shot.decision === null && (
@@ -1092,6 +1100,20 @@ function ClaudeProposal({ shot }: { shot: Shot }): React.JSX.Element | null {
           Set aside
         </button>
       </div>
+    </section>
+  )
+}
+
+/** Notes Claude left in the shoot, newest first. */
+function ClaudeNotes({ notes }: { notes: { at: number; text: string }[] }): React.JSX.Element {
+  return (
+    <section className="claude-notes">
+      {[...notes].reverse().map((n) => (
+        <div key={n.at} className="small">
+          <span className="faint">{new Date(n.at).toLocaleString()}</span>
+          <p style={{ whiteSpace: 'pre-wrap', margin: '2px 0 8px' }}>{n.text}</p>
+        </div>
+      ))}
     </section>
   )
 }

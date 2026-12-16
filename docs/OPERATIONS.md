@@ -33,7 +33,25 @@ previews scaled to 1568 px) and `propose`. Claude can also start work in the win
 photographer could with the same buttons: `open_shoot`, `import_folder` (a new shoot in one of
 your styles, or more photos into an existing one; it runs in the background), `reestimate`
 (the trust check against your decisions, with missed moments and doubted picks) and
-`progress`. None of these runs while an import is under way. Scores exist only while the shoot is open in
+`progress`. None of these runs while an import is under way.
+
+Claude sees what the app knows, not only the overall score: for each frame the taste
+model's own figure (`learned`, with the measurements behind it) beside the built-in rules'
+(`rules`), the key people in it, its emotion and gesture, what it brings and what is against
+it, and whether it belongs to a must-have chapter; for the shoot, its story plan and where
+Match colour stands. `photographer_taste` gives the taste model's self-check (how often it
+ranks your keeper first on held-back bursts, and how much say it has) and the same briefing
+the editor's read gets. Claude can see Match colour and Ultrafast cull but not run them,
+since both write. A decision you make on a burst shown without a suggestion, while Claude's
+proposal was showing on it, no longer counts as unprompted.
+
+For the brief and the evening's work: `set_brief` fills the brief from a sentence or two,
+`check_brief` measures the picks against the target count and the must-have chapters,
+`propose` can mark a frame *unsure* (filter *Claude was unsure*, badge C?), and `add_note`
+leaves a note shown under *Claude's notes* in Cull. An overnight cull is one request to
+Claude: import, wait, propose scene by scene, check the brief, leave a note. `hand_off`
+writes the Lightroom ratings and labels, the same as the Hand off page, but only after Sift
+asks on screen and you press *Allow*. Scores exist only while the shoot is open in
 Sift; otherwise Claude sees the stored suggestions and decisions without them. Proposals to
 the open shoot go through the window, so they never overwrite unsaved work; proposals to a
 closed shoot are written to its project file. Claude never sets a decision, rating or

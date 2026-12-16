@@ -1,4 +1,4 @@
-import type { ClaudeMarkInput, Shot } from './types'
+import type { ClaudeMarkInput, Project, Shot } from './types'
 
 /**
  * What Claude can do in Sift, as MCP tool definitions. The bridge Claude starts
@@ -71,7 +71,8 @@ export const CLAUDE_TOOLS: ToolDef[] = [
             properties: {
               frame: { type: 'string', description: 'Frame id or file name.' },
               decision: { type: 'string', enum: ['pick', 'reject', 'clear'] },
-              note: { type: 'string', description: 'Why, in a sentence.' }
+              note: { type: 'string', description: 'Why, in a sentence.' },
+              unsure: { type: 'boolean', description: 'You are not sure: the photographer should look at it themselves. Sift lists these apart.' }
             },
             required: ['frame', 'decision']
           }
@@ -117,11 +118,72 @@ CLAUDE_TOOLS.push(
   }
 )
 
+CLAUDE_TOOLS.push(
+  {
+    name: 'set_brief',
+    description:
+      "Fills in a shoot's brief from what the photographer told you, so they need not type it: a one-line summary, client, what the client asked for, the intention, mood words, references, deliverables, how many images to deliver, deadline. Only the fields given change. Ask in a sentence or two, not a form.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shoot,
+        summary: { type: 'string', description: 'What this shoot is, in one line. The main field of the brief.' },
+        client: { type: 'string' },
+        clientAsk: { type: 'string', description: 'What the client asked for, in their words.' },
+        intention: { type: 'string', description: 'What the photographer wants the work to say.' },
+        moodWords: { type: 'string', description: 'Three to six words, comma-separated.' },
+        references: { type: 'string', description: 'Colour direction, references, films, photographers.' },
+        deliverables: { type: 'string' },
+        targetCount: { type: 'number', description: 'How many final images to deliver; 0 if undecided.' },
+        deadline: { type: 'string' }
+      },
+      required: ['shoot']
+    }
+  },
+  {
+    name: 'check_brief',
+    description:
+      'Checks the picks against the brief: the number of picks against the target, each story chapter and whether it has picks (must-have chapters first), scenes nothing was kept from, proposals still waiting, and frames you marked unsure.',
+    inputSchema: { type: 'object', properties: { shoot }, required: ['shoot'] }
+  },
+  {
+    name: 'photographer_taste',
+    description:
+      "What Sift has learned about this photographer: their taste model's self-check (how often it ranks their keeper first on bursts it never learned from, and how much say it has in suggestions), its leanings, and the briefing Claude gets before an editor's read (what their decisions have shown, where they went against Claude, mistakes they forgive). Read it before culling, and weigh the 'learned' figure in list_frames by it.",
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'add_note',
+    description:
+      'Leaves a note in the shoot for the photographer, shown in Sift: what you did, what you were unsure of and why, what to look at first. Use it at the end of a long or overnight cull.',
+    inputSchema: { type: 'object', properties: { shoot, text: { type: 'string' } }, required: ['shoot', 'text'] }
+  },
+  {
+    name: 'hand_off',
+    description:
+      "Writes the shoot's decisions to Lightroom: star ratings and colour labels (picks Green, rejects Red) in the XMP sidecars beside the RAW files; the RAW files are never changed. Only when the photographer has asked for it. Sift then asks them to allow it on screen, so it waits until they answer.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shoot,
+        includeRejects: { type: 'boolean', description: 'Also label rejects Red. Default true.' },
+        startingStars: { type: 'boolean', description: 'Give picks the photographer has not rated a starting star rating from their scores. Default false.' }
+      },
+      required: ['shoot']
+    }
+  }
+)
+
+/** A starting star rating for a pick the photographer has not rated, from its overall score. */
+export const starsFor = (overall: number): number => (overall >= 85 ? 5 : overall >= 75 ? 4 : overall >= 62 ? 3 : overall >= 48 ? 2 : 1)
+
 export const CLAUDE_INSTRUCTIONS =
   'Sift is a photographer\'s culling app. You help cull a shoot: look scene by scene and burst by burst, keep the strongest frame of each moment, ' +
   "and propose picks and rejects with a short reason each. Your proposals never replace the photographer's own decisions. Sift's own suggestions and scores " +
   'come from on-device face, eye, focus and exposure checks and a model of this photographer\'s taste: use them as a guide, and trust your eye on expression and story. ' +
-  'Open a shoot before judging it, so that scores are available; opening, importing and re-estimating change what the photographer sees, so say what you are about to do.'
+  'Open a shoot before judging it, so that scores are available, then read photographer_taste; opening, importing and re-estimating change what the photographer sees, so say what you are about to do. ' +
+  'For an overnight cull: import_folder, wait with progress, then go scene by scene proposing picks and rejects (unsure where you hesitate), run check_brief, and finish with add_note. ' +
+  'Never hand off unless the photographer asked for it.'
 
 /** An MCP tool result. */
 export interface ToolResult {
@@ -141,7 +203,38 @@ export function applyMarks<P extends { shots: Shot[] }>(project: P, marks: Claud
       const { claude: _c, ...rest } = s
       return rest
     }
-    return { ...s, claude: { decision: m.decision, note: m.note, at } }
+    return { ...s, claude: { decision: m.decision, note: m.note, unsure: m.unsure || undefined, at } }
   })
   return { project: { ...project, shots }, changed }
 }
+
+/** The picks measured against the brief and the story plan. */
+export function briefCheck(project: Project): Record<string, unknown> {
+  const { brief, shots } = project
+  const picks = shots.filter((s) => s.decision === 'pick')
+  const chapterOf = (s: Shot): string | undefined => s.chapter ?? s.read?.beat
+  const plan = project.storyPlan ?? []
+  const chapters = plan.map((b) => ({ chapter: b.name, must: !!b.must, frames: shots.filter((s) => chapterOf(s) === b.name).length, picks: picks.filter((s) => chapterOf(s) === b.name).length }))
+  const scenes = new Map<number, Shot[]>()
+  for (const s of shots) scenes.set(s.sceneId ?? 0, [...(scenes.get(s.sceneId ?? 0) ?? []), s])
+  const target = brief.targetCount
+  const gaps: string[] = []
+  if (target && picks.length < target) gaps.push(`${target - picks.length} fewer picks than the ${target} to deliver`)
+  if (target && picks.length > target * 1.15) gaps.push(`${picks.length - target} more picks than the ${target} to deliver`)
+  for (const c of chapters) if (c.must && c.picks === 0) gaps.push(`nothing picked from "${c.chapter}", a must-have chapter${c.frames ? '' : ' (no frames are assigned to it yet)'}`)
+  const unkept = [...scenes].filter(([, list]) => list.length > 1 && !list.some((s) => s.decision === 'pick')).map(([scene]) => scene)
+  return {
+    picks: picks.length,
+    target: target || 'not set',
+    deliverables: brief.deliverables || 'not set',
+    deadline: brief.deadline || 'not set',
+    gaps,
+    chapters: [...chapters].sort((a, b) => Number(b.must) - Number(a.must)),
+    unassignedPicks: picks.filter((s) => !chapterOf(s)).length,
+    scenesWithNoPick: unkept,
+    undecided: shots.filter((s) => s.decision === null).length,
+    proposalsWaiting: shots.filter((s) => s.claude && s.decision === null).length,
+    unsure: shots.filter((s) => s.claude?.unsure).map((s) => s.name).slice(0, 40)
+  }
+}
+

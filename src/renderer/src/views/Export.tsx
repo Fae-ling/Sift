@@ -2,9 +2,7 @@ import { useState } from 'react'
 import type { ExportResult, XmpItem } from '@shared/types'
 import { useStore } from '../store'
 import { PageHeader } from '../components/PageHeader'
-
-/** A starting star rating for a pick you have not rated yourself. */
-const starsFor = (overall: number): number => (overall >= 85 ? 5 : overall >= 75 ? 4 : overall >= 62 ? 3 : overall >= 48 ? 2 : 1)
+import { starsFor } from '@shared/claudeTools'
 
 export function Export(): React.JSX.Element {
   const { project, notify } = useStore()

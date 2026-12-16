@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyMarks, CLAUDE_TOOLS } from '../src/shared/claudeTools'
-import { callTool, type ClaudeSource } from '../src/main/claudeTools'
+import { applyMarks, briefCheck, CLAUDE_TOOLS } from '../src/shared/claudeTools'
+import { callTool, handOffItems, type ClaudeSource } from '../src/main/claudeTools'
 import { handle } from '../src/mcp/protocol'
 import type { ClaudeAction, ClaudeMarkInput, Project, Shot } from '../src/shared/types'
 
@@ -13,6 +13,7 @@ function fake(shots: Shot[], live: Shot[] | null = null, answer: unknown = { ok:
     proposed: [] as ClaudeMarkInput[][],
     actions: [] as ClaudeAction[],
     act: async (a: ClaudeAction) => (src.actions.push(a), answer),
+    handOff: async (_p: Project, items: unknown[]) => (answer === null ? null : { written: items.length, failed: 0 }),
     listProjects: async () => [{ id: 'p1', name: 'Novak wedding', genre: 'wedding', client: 'Novak', updatedAt: 1, shotCount: shots.length, pickCount: 0 }] as never,
     loadProject: async () => src.project,
     liveShots: async () => live,
@@ -83,6 +84,55 @@ describe('Claude starting work', () => {
     expect(r).toMatchObject({ isError: true, content: [{ text: 'An import is running in Sift.' }] })
     expect((await callTool(fake(shots, null, null), 'progress')).isError).toBe(true)
     expect((await callTool(fake(shots), 'import_folder', {})).isError).toBe(true)
+  })
+})
+
+describe('brief and hand-off', () => {
+  it('sets only the brief fields given', async () => {
+    const src = fake([shot('f1')])
+    await callTool(src, 'set_brief', { shoot: 'p1', moodWords: ' warm, quiet ', targetCount: 80.4, colour: 'ignored' })
+    expect(src.actions).toEqual([{ do: 'brief', projectId: 'p1', brief: { moodWords: 'warm, quiet', targetCount: 80 } }])
+    expect((await callTool(src, 'set_brief', { shoot: 'p1' })).isError).toBe(true)
+  })
+  it('finds gaps against the target and the must-have chapters', () => {
+    const shots = [
+      shot('f1', { decision: 'pick', chapter: 'Vows', sceneId: 1 }),
+      shot('f2', { decision: 'reject', sceneId: 2 }),
+      shot('f3', { sceneId: 2, claude: { decision: 'pick', unsure: true, at: 1 } })
+    ]
+    const project = { shots, brief: { targetCount: 3, deliverables: '', deadline: '' }, storyPlan: [{ name: 'Vows', look: '' }, { name: 'First dance', look: '', must: true }] } as unknown as Project
+    const r = briefCheck(project)
+    expect(r.gaps).toEqual(['2 fewer picks than the 3 to deliver', 'nothing picked from "First dance", a must-have chapter (no frames are assigned to it yet)'])
+    expect(r.scenesWithNoPick).toEqual([2])
+    expect(r).toMatchObject({ proposalsWaiting: 1, unsure: ['f3.CR3'] })
+  })
+  it('hands off picks Green and rejects Red, with starting stars only when asked', async () => {
+    const shots = [shot('f1', { decision: 'pick', score: { overall: 90 } as never }), shot('f2', { decision: 'reject' }), shot('f3')]
+    expect(handOffItems(shots, true, true)).toEqual([{ path: 'C:/shoot/f1.CR3', rating: 5, label: 'Green' }, { path: 'C:/shoot/f2.CR3', rating: 0, label: 'Red' }])
+    expect(handOffItems(shots, false, false)).toEqual([{ path: 'C:/shoot/f1.CR3', rating: 0, label: 'Green' }])
+    expect(textOf(await callTool(fake(shots, null, null), 'hand_off', { shoot: 'p1' }))).toMatch(/did not allow/)
+    expect((await callTool(fake([shot('f9')]), 'hand_off', { shoot: 'p1' })).isError).toBe(true)
+  })
+})
+
+describe('What Claude sees of the app', () => {
+  it("gives each frame the taste model's figure, key people and what it brings", async () => {
+    const score = { overall: 80, craft: 70, moment: 85, warnings: [], notes: [], momentNotes: [], gem: false, learned: 91.4, rules: 72.2, learnedWhy: ['laughter'], keyPeople: ['Bride'], assets: ['laughter'], flaws: ['soft focus'], must: true, emotion: { name: 'joy', intensity: 0.8 } }
+    const shots = [shot('f1', { sceneId: 1, stackId: 1, score: score as never })]
+    const row = JSON.parse(textOf(await callTool(fake(shots, shots), 'list_frames', { shoot: 'Novak' }))).frames[0]
+    expect(row).toMatchObject({ learned: 91, rules: 72, learnedWhy: ['laughter'], keyPeople: ['Bride'], brings: ['laughter'], against: ['soft focus'], mustHaveChapter: true, emotion: 'joy' })
+  })
+  it('shows the story plan and where colour matching stands', async () => {
+    const src = fake([shot('f1', { sceneId: 1 })])
+    src.project = { ...src.project, storyPlan: [{ name: 'Vows', look: 'hands', must: true }], colourMatch: { anchors: { 1: 'f1' }, master: null, runs: [{ id: 'r', at: 0, sceneIds: [1], paths: [], sample: true }] } } as Project
+    const o = JSON.parse(textOf(await callTool(src, 'shoot_overview', { shoot: 'Novak' })))
+    expect(o.storyPlan[0].name).toBe('Vows')
+    expect(o.colourMatch).toMatchObject({ anchorsChosenByHand: 1, scenesMatched: [1], onlyTheSampleSoFar: true })
+  })
+  it("asks the window for the photographer's taste", async () => {
+    const src = fake([])
+    await callTool(src, 'photographer_taste')
+    expect(src.actions).toEqual([{ do: 'taste' }])
   })
 })
 
