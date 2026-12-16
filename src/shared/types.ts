@@ -3,7 +3,7 @@
 export type Genre = 'portrait' | 'wedding' | 'event' | 'fashion' | 'other'
 
 export interface Brief {
-  /** What this shoot is, in one line. */
+  /** The shoot in one line, e.g. "Novák wedding, 40 finals, warm and candid". Often the only thing filled in. */
   summary?: string
   client: string
   /** What the client asked for, in their words. */
@@ -815,6 +815,7 @@ export const DEFAULT_MODEL = MODELS[0].id
 
 export function emptyBrief(): Brief {
   return {
+    summary: '',
     client: '',
     clientAsk: '',
     intention: '',

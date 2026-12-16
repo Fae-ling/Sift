@@ -132,7 +132,7 @@ function StudioApp(): React.JSX.Element {
   const undecided = shots.filter((s) => s.analysis && s.decision === null).length
   // A step counts as done once there is something to show for it; it is a guide, not a gate.
   const done: Partial<Record<View, boolean>> = {
-    brief: !!project && (project.styleIds.length > 0 || !!project.brief.intention),
+    brief: !!project && (project.styleIds.length > 0 || !!project.brief.summary?.trim() || !!project.brief.intention),
     import: shots.length > 0 && shots.every((s) => s.analysis || s.error),
     people: (project?.people ?? []).some((p) => p.key),
     cull: shots.length > 0 && undecided === 0,
