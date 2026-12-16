@@ -21,7 +21,7 @@ import {
 } from '@shared/types'
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
 import { applyMarks, briefCheck, markSent } from '@shared/claudeTools'
-import { groupShots } from './analysis/grouping'
+import { fitRule, groupShots, pairKey, pairLook, type BurstJudgement } from './analysis/grouping'
 import { closeCalls, COMPARE_CHUNK } from './analysis/compare'
 import { outcomeOf } from './analysis/outcome'
 import { keepingOf, scorecardOf, totalOf, sayTally, type Keeping } from './analysis/scorecard'
@@ -452,6 +452,25 @@ function rememberPeople(get: () => State, set: (p: Partial<State>) => void, labe
   set({ peopleUndo: [...get().peopleUndo.slice(-19), entry] })
 }
 
+/** Bursts judged by hand are kept for fitting the burst rule; the newest this many. */
+const MAX_BURST_JUDGEMENTS = 2000
+
+/** A split or join made by hand: the two frames either side of it, and whether they belong together. */
+function rememberBurst(get: () => State, set: (p: Partial<State>) => void, projectId: string, a: Shot, b: Shot, same: boolean): string | null {
+  if (!a.analysis || !b.analysis) return null
+  const key = pairKey(projectId, a.id, b.id)
+  const judgement: BurstJudgement = { key, look: pairLook(a, b, Math.abs(b.time - a.time) / 1000), same }
+  const k = get().knowledge
+  setKnowledge(set, { ...k, bursts: [...(k.bursts ?? []).filter((j) => j.key !== key), judgement].slice(-MAX_BURST_JUDGEMENTS) })
+  return key
+}
+
+/** A split or join taken back is no longer evidence. */
+function forgetBurst(get: () => State, set: (p: Partial<State>) => void, key: string | null): void {
+  const k = get().knowledge
+  if (key && k.bursts?.some((j) => j.key === key)) setKnowledge(set, { ...k, bursts: k.bursts.filter((j) => j.key !== key) })
+}
+
 /** Which scene and stack every frame was in, so a regrouping can be taken back. */
 function regroupSnapshot(get: () => State): { id: string; sceneId?: number; stackId?: number }[] {
   return (get().project?.shots ?? []).map((x) => ({ id: x.id, sceneId: x.sceneId, stackId: x.stackId }))
@@ -873,6 +892,9 @@ export const useStore = create<State>((set, get) => ({
   },
   splitStack: (shotId) => {
     const before = regroupSnapshot(get)
+    const p0 = get().project
+    const i0 = p0?.shots.findIndex((x) => x.id === shotId) ?? -1
+    const judged = p0 && i0 > 0 && p0.shots[i0 - 1].stackId === p0.shots[i0].stackId ? rememberBurst(get, set, p0.id, p0.shots[i0 - 1], p0.shots[i0], false) : null
     get().update((p) => {
       const i = p.shots.findIndex((x) => x.id === shotId)
       const at = p.shots[i]
@@ -881,7 +903,7 @@ export const useStore = create<State>((set, get) => ({
       const shots = p.shots.map((x, j) => (j >= i && x.stackId === at.stackId ? { ...x, stackId: fresh } : x))
       return { ...p, shots: scoreAndSuggest(shots, scoring(p, get().learned)) }
     })
-    get().notifyUndo('Started a new stack here.', () => restoreGroups(get, before))
+    get().notifyUndo('Started a new stack here.', () => (restoreGroups(get, before), forgetBurst(get, set, judged)))
   },
   joinStacks: (fromStackId, intoStackId) => {
     const p = get().project
@@ -895,8 +917,11 @@ export const useStore = create<State>((set, get) => ({
       return false
     }
     const before = regroupSnapshot(get)
+    // The two frames either side of the join: the earlier stack's last and the later one's first.
+    const [first, second] = a[0] < b[0] ? [a[a.length - 1], b[0]] : [b[b.length - 1], a[0]]
+    const judged = rememberBurst(get, set, p.id, p.shots[first], p.shots[second], true)
     get().update((q) => ({ ...q, shots: scoreAndSuggest(q.shots.map((x) => (x.stackId === fromStackId ? { ...x, stackId: intoStackId } : x)), scoring(q, get().learned)) }))
-    get().notifyUndo('Joined the two stacks.', () => restoreGroups(get, before))
+    get().notifyUndo('Joined the two stacks.', () => (restoreGroups(get, before), forgetBurst(get, set, judged)))
     return true
   },
   splitScene: (shotId) => {
@@ -1196,7 +1221,9 @@ export const useStore = create<State>((set, get) => ({
   regroup: (sceneGapSec) =>
     get().update((p) => {
       const gap = sceneGapSec ?? p.sceneGapSec
-      return { ...p, sceneGapSec: gap, shots: scoreAndSuggest(groupShots(p.shots, gap, p.clockOffsets), scoring(p, get().learned)) }
+      const judged = get().knowledge.bursts ?? []
+      const grouped = groupShots(p.shots, gap, p.clockOffsets, { rule: fitRule(judged), projectId: p.id, judged: new Map(judged.map((j) => [j.key, j.same])) })
+      return { ...p, sceneGapSec: gap, shots: scoreAndSuggest(grouped, scoring(p, get().learned)) }
     }),
 
   setBalance: (balance) =>

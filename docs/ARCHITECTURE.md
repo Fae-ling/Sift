@@ -70,7 +70,7 @@ reloads it without saving back (`reloadChanged`).
 | `color.ts` | Tone and colour statistics, palette, harmony | none |
 | `faces.ts` | Faces: eyes (and the gap between the lids, to tell a glance from a blink), smile, laugh, head turn, eye sharpness, cheek colour; eye and lip outlines; people boxes for small faces | MediaPipe Face Landmarker, EfficientDet-Lite0 |
 | `segment.ts` | Person, skin (face / body), hair, clothes masks | MediaPipe selfie multiclass |
-| `grouping.ts` | Scenes, stacks, camera clock correction | none |
+| `grouping.ts` | Scenes, stacks (fingerprint, a quick pan or zoom kept in its burst, people coming or going), camera clock correction; the burst rule fitted to the photographer's own splits and joins | fitted locally |
 | `scoring.ts` | Craft (with composition), emotion weighed by style, rarity, must-have chapters, suggestions, hidden gems, misfires, ultrafast cull; how many frames a moment earns (second keepers, repeats across bursts, the photographer's keep rate) | none |
 | `emotion.ts` | The emotion machine: concepts over 51 face measurements, teaching, pointers for unnamed expressions | prototypes, taught locally |
 | `body.ts` | Bodies and their joints; numbers that tell one face from another; hair and clothes colour | MediaPipe Pose Landmarker (lite), MobileNet V3 image embedder |

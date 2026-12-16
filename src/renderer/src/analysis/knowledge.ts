@@ -461,6 +461,8 @@ export interface Knowledge {
   excluded: string[]
   /** The photographer's judgements about whether two faces are the same person, from merges and removals. */
   people?: import('./people').Judgement[]
+  /** The photographer's splits and joins of bursts: what the burst rule is fitted to. */
+  bursts?: import('./grouping').BurstJudgement[]
 }
 
 export const KNOWLEDGE_VERSION = 1
