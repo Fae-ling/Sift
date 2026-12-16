@@ -10,8 +10,8 @@
 // shown are counted apart for Sift: they are the only ones it cannot have influenced.
 import type { Shot } from '@shared/types'
 
-/** Sift's suggestion as shown; Claude's proposals through the connection; the in-app Claude read. */
-export type Judge = 'sift' | 'claude' | 'read'
+/** Sift's suggestion as shown; Claude's proposals through the connection; the in-app Claude read; Claude's side-by-side choice in close calls. */
+export type Judge = 'sift' | 'claude' | 'read' | 'compare'
 
 export interface Tally {
   /** Frames the photographer kept by hand that the judge had a view on, and how many it said to keep. */
@@ -107,13 +107,14 @@ export function callOf(s: Shot, judge: Judge): boolean | undefined {
     return shown ? shown === 'pick' : undefined
   }
   if (judge === 'claude') return counts(s) && !s.claude!.unsure ? s.claude!.decision === 'pick' : undefined
+  if (judge === 'compare') return s.compare && !s.compare.afterDecision ? s.compare.chosen || !!s.compare.second : undefined
   return s.read ? s.read.moment >= READ_KEEP || s.read.gem : undefined
 }
 
 /** A Claude proposal made before the photographer decided: one made after it could see their call. */
 const counts = (s: Shot): boolean => !!s.claude && !s.claude.afterDecision
 
-const JUDGES: Judge[] = ['sift', 'claude', 'read']
+const JUDGES: Judge[] = ['sift', 'claude', 'read', 'compare']
 
 export function scorecardOf(shots: Shot[], at = Date.now()): Scorecard {
   const hand = shots.filter(byHand)

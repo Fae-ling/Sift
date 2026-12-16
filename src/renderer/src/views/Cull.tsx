@@ -5,6 +5,7 @@ import { previewUrl } from '../analysis/pipeline'
 import { BLINK_LIMIT } from '../analysis/scoring'
 import { Thumb, type ClickMods } from '../components/Thumb'
 import { estimateCost, formatCost } from '../components/AiCost'
+import { CLOSE_POINTS, closeCalls, COMPARE_CHUNK, COMPARE_TOKENS } from '../analysis/compare'
 import { Icon } from '../components/Icon'
 import { Loupe } from '../components/Loupe'
 import { Menu } from '../components/Menu'
@@ -331,6 +332,7 @@ export function Cull(): React.JSX.Element {
 
       {showNotes && project.journal && <ClaudeNotes notes={project.journal} />}
       {showRead && <ReadPanel />}
+      {showRead && <ComparePanel />}
       {showTriage && <TriagePanel onDone={() => setShowTriage(false)} />}
 
       {current ? (
@@ -999,6 +1001,52 @@ function ReadPanel(): React.JSX.Element {
           </span>
           <button className="primary" onClick={() => void readShoot()}>
             {read ? 'Read the rest' : 'Read the shoot'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Claude comparing the close calls side by side at preview size: cost before, then the run. */
+function ComparePanel(): React.JSX.Element | null {
+  const { project, settings, comparing, reading, compareCloseCalls, cancelRead } = useStore()
+  if (!project || !settings.hasApiKey) return null
+  const bursts = closeCalls(project.shots)
+  const frames = bursts.reduce((n, b) => n + b.length, 0)
+  const done = new Set(project.shots.filter((s) => s.compare).map((s) => s.stackId)).size
+  const chunks = Math.ceil(bursts.length / COMPARE_CHUNK)
+  const estimate = estimateCost(
+    settings.model,
+    frames * COMPARE_TOKENS.inPerFrame + chunks * COMPARE_TOKENS.inPerChunk,
+    frames * COMPARE_TOKENS.outPerFrame + chunks * COMPARE_TOKENS.outPerChunk
+  )
+  if (!bursts.length && !done && !comparing.running) return null
+  return (
+    <div className="read-panel">
+      <div style={{ flex: 1, minWidth: 280 }}>
+        <b>Close calls.</b>{' '}
+        <span className="muted">
+          Bursts where Sift's measurements cannot pick the frame: the best frames are within {CLOSE_POINTS} points, or your learned taste and the rules disagree. Claude sees their frames side by side at preview size, large enough for eyes and expression, and says which one it would keep and whether a second is worth it. Its choice tips the suggestion; the scorecard tracks how often it matches yours.
+          {done > 0 && <> {done} burst{done === 1 ? '' : 's'} compared so far.</>}
+        </span>
+      </div>
+      {comparing.running ? (
+        <div className="row">
+          <span>
+            Comparing {comparing.done} of {comparing.total}…
+          </span>
+          <button onClick={cancelRead}>Pause after this batch</button>
+        </div>
+      ) : bursts.length === 0 ? (
+        <span className="muted">No close calls left undecided.</span>
+      ) : (
+        <div className="row">
+          <span className="muted small">
+            {bursts.length} bursts, {frames} frames · {estimate}
+          </span>
+          <button className="primary" disabled={reading.running} onClick={() => void compareCloseCalls()}>
+            Compare close calls
           </button>
         </div>
       )}

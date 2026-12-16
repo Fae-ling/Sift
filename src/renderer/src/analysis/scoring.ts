@@ -9,6 +9,7 @@ import { DEFAULT_LIMITS, type Limits } from './diagnose'
 import { styleBonus, type Feel } from './style'
 import { hamming } from './grouping'
 import type { Keeping } from './scorecard'
+import { COMPARE_LIFT } from './compare'
 
 const clamp = (v: number, lo = 0, hi = 1): number => Math.min(hi, Math.max(lo, v))
 const smooth = (lo: number, hi: number, v: number): number => {
@@ -624,6 +625,14 @@ export function scoreAndSuggest(shots: Shot[], options: ScoreOptions): Shot[] {
         score.tradeoff = thin ? `From the review of your culls: ${what} is a close call, yours to make.` : `You have kept ${said}: a close call, yours to make.`
       }
     }
+    // Claude compared this burst side by side at preview size: its choice tips the close call.
+    for (const s of stack) {
+      const c = s.compare
+      if (!c || (!c.chosen && !c.second)) continue
+      const score = scores.get(s.id)!
+      score.overall = Math.min(100, score.overall + (c.chosen ? COMPARE_LIFT.chosen : COMPARE_LIFT.second))
+      score.momentNotes.unshift(`Claude compared this burst side by side and ${c.chosen ? 'would keep this frame' : 'would keep this one as well'}${c.confidence === 'low' ? ', though it found them close' : ''}${c.note ? `: ${c.note}` : '.'}`)
+    }
     // What the photographer's own past choices say about each frame of this moment.
     if (options.learned) {
       const { model, trust } = options.learned
@@ -737,8 +746,8 @@ export function keepPerMoment(moments: MomentPick[], total: number, scores: Map<
       const first = scores.get(m.best.id)!
       for (const s of m.ranked) {
         const score = scores.get(s.id)!
-        if (s === m.best || isFlawed(score) || first.overall - score.overall > SECOND_WITHIN) continue
-        const why = differs(m.best, s, first, score)
+        if (s === m.best || isFlawed(score) || first.overall - score.overall > SECOND_WITHIN + (s.compare?.second ? 4 : 0)) continue
+        const why = s.compare?.second ? 'Claude, comparing the burst side by side, would keep it as well' : differs(m.best, s, first, score)
         if (!why) continue
         suggestion.set(s.id, 'pick')
         score.momentNotes.unshift(`A second keeper from this burst: ${why}.`)

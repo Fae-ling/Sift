@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } fro
 import { join } from 'node:path'
 import { existsSync, renameSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { TuneRequest, AtmosphereRequest, DevelopStyleRequest, NameFacesRequest, EssenceRequest, Learned, Project, ReadRequest, StoryRequest, XmpItem, MatchJob } from '@shared/types'
-import { atmosphere, developStyle, nameFaces, narrativeRead, storyAdvice, styleEssence, tuneLearning } from './ai'
+import type { TuneRequest, AtmosphereRequest, DevelopStyleRequest, NameFacesRequest, EssenceRequest, Learned, Project, ReadRequest, CompareRequest, StoryRequest, XmpItem, MatchJob } from '@shared/types'
+import { atmosphere, compareBursts, developStyle, nameFaces, narrativeRead, storyAdvice, styleEssence, tuneLearning } from './ai'
 import { promises as fs } from 'node:fs'
 import { copySelects, exportXmp, readRatings, saveFiles } from './exporter'
 import { applyMatch, readDevelop, undoMatch } from './develop'
@@ -235,6 +235,7 @@ function registerIpc(): void {
   handle('app:version', appVersion)
   handle('ai:story', (req: StoryRequest) => storyAdvice(req))
   handle('ai:read', (req: ReadRequest) => narrativeRead(req))
+  handle('ai:compare', (req: CompareRequest) => compareBursts(req))
   handle('ai:nameFaces', (req: NameFacesRequest) => nameFaces(req))
   handle('ai:developStyle', (req: DevelopStyleRequest) => developStyle(req))
   handle('ai:atmosphere', (req: AtmosphereRequest) => atmosphere(req))

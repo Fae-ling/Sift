@@ -82,6 +82,7 @@ reloads it without saving back (`reloadChanged`).
 | `estimate.ts` | Re-estimating a culled project: calls right then and now, frames worth another look | none |
 | `style.ts` | Shoot styles: chapters, emotion weights and how decisions shift them, measured profile, atmosphere words | none |
 | `learner.ts` | The photographer's taste: examples, training, held-back self-check | linear model, trained locally |
+| `compare.ts` | Close calls: undecided bursts whose best frames are within 10 points, or where rules and taste disagree, for Claude to compare side by side | none |
 | `scorecard.ts` | How often Sift's suggestions, Claude's proposals and the in-app reads made the photographer's own calls: missed keepers, wasted picks, per moment | none |
 | `training.ts` | Personal norms, editing habits, house look, feedback; turns them into limits | none |
 | `reading.ts` | Runs the whole diagnosis on one preview (used by the cull and Training) | uses the above |
@@ -119,6 +120,7 @@ the app in `out/renderer/mediapipe`.
 | Call | Sends | Returns |
 | --- | --- | --- |
 | `read` (Cull with Claude) | Thumbnails of 1 to 3 frames per moment, brief, story plan, style, known emotions, gestures and words, who is in each frame, what was already decided, and the briefing | Chapter, emotion, moment score, gem flag, note, a sentence saying what is happening, words for it, the gesture |
+| `compare` (Close calls) | Previews (1600 px) of up to 4 frames of each close-call burst, side by side, 3 bursts per call; brief, style, the briefing | The frame to keep, an optional second, a note per frame, confidence |
 | `story` | Thumbnails of picks, brief, the briefing | Sequence, cuts, gaps, a lesson |
 | `nameFaces` | Small crops of faces the app could not name, the known emotions | An emotion per face, new ones with a description |
 | `developStyle` | A style as it stands, evidence from the photographer's culling, optionally kept frames | Chapters, emotion weights, markers, balance, notes |

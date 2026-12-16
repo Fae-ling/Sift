@@ -21,6 +21,7 @@ import {
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
 import { applyMarks, briefCheck } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
+import { closeCalls, COMPARE_CHUNK } from './analysis/compare'
 import { keepingOf, scorecardOf, totalOf, sayTally, type Keeping } from './analysis/scorecard'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
@@ -114,6 +115,8 @@ interface State {
   settings: Settings
   ingest: IngestState
   reading: ReadState
+  /** Claude comparing close-call bursts side by side. */
+  comparing: ReadState
   learned: Learned
   /** Progress of a reference gallery being analysed. */
   learning: { running: boolean; done: number; total: number }
@@ -298,6 +301,8 @@ interface State {
   /** Changes the brief; a change to its Want or Avoid tags re-scores the shoot. */
   setBrief(patch: Partial<Brief>): void
   readShoot(): Promise<void>
+  /** Shows Claude the close-call bursts side by side at preview size and folds its choices in. */
+  compareCloseCalls(): Promise<void>
   cancelRead(): void
   loadSettings(): Promise<void>
   saveSettings(patch: Parameters<StudioSettingsSet>[0]): Promise<void>
@@ -754,6 +759,7 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
               siftSuggestions: judged(card.frames.sift, card.moments.sift),
               siftWithNothingShown: card.siftUnprompted ? sayTally(card.siftUnprompted) : 'no data yet',
               inAppReads: judged(card.frames.read, card.moments.read),
+              sideBySideChoices: judged(card.frames.compare, card.moments.compare),
               howTheyKeepMoments: card.keeping
                 ? `They keep something from ${Math.round((100 * card.keeping.kept) / card.keeping.moments)}% of bursts (${card.keeping.kept} of ${card.keeping.moments}), and two or more frames from ${card.keeping.kept ? Math.round((100 * card.keeping.twice) / card.keeping.kept) : 0}% of those. Sift's suggestions follow that share; propose in proportion.`
                 : 'not known yet',
@@ -808,6 +814,7 @@ export const useStore = create<State>((set, get) => ({
   settings: { hasApiKey: false, model: '', guide: { step: 0, done: true }, askWhy: true, claudeLink: false },
   ingest: { running: false, done: 0, total: 0, failed: 0, startedAt: 0 },
   reading: { running: false, done: 0, total: 0 },
+  comparing: { running: false, done: 0, total: 0 },
   learned: { styles: [], balance: {} },
   learning: { running: false, done: 0, total: 0 },
   toast: null,
@@ -985,7 +992,7 @@ export const useStore = create<State>((set, get) => ({
     }
     cancelRequested = true
     cancelRead = true
-    set({ project: null, view: 'projects', selectedId: null, reading: { running: false, done: 0, total: 0 } })
+    set({ project: null, view: 'projects', selectedId: null, reading: { running: false, done: 0, total: 0 }, comparing: { running: false, done: 0, total: 0 } })
   },
 
   deleteProject: async (id) => {
@@ -1368,6 +1375,44 @@ export const useStore = create<State>((set, get) => ({
       get().notify(errorText(err))
     } finally {
       set((s) => ({ reading: { ...s.reading, running: false } }))
+    }
+  },
+
+  compareCloseCalls: async () => {
+    const start = get().project
+    if (!start || get().comparing.running || get().reading.running) return
+    const bursts = closeCalls(start.shots)
+    if (!bursts.length) return
+    cancelRead = false
+    set({ comparing: { running: true, done: 0, total: bursts.length } })
+    const briefing = { styleNotes: styleNotes(activeStyles(start, get().learned)), context: claudeContext() }
+    try {
+      for (let i = 0; i < bursts.length && !cancelRead && get().project?.id === start.id; i += COMPARE_CHUNK) {
+        const chunk = bursts.slice(i, i + COMPARE_CHUNK)
+        const project = get().project!
+        const result = await window.studio.ai.compare({
+          projectId: project.id,
+          genre: project.genre,
+          brief: project.brief,
+          ...briefing,
+          bursts: chunk.map((frames) => ({
+            frames: frames.map((s) => ({ shotId: s.id, flaws: (s.score?.warnings ?? []).join(', '), people: namesIn(s, project.people).join(', ') || undefined }))
+          }))
+        })
+        if (get().project?.id !== start.id) return
+        const at = Date.now()
+        // Saved as each chunk arrives, so a pause or an error keeps what was paid for.
+        get().update((p) => {
+          const decidedStacks = new Set(p.shots.filter((s) => s.decision !== null).map((s) => s.stackId))
+          const shots = p.shots.map((s) => (result.marks[s.id] ? { ...s, compare: { ...result.marks[s.id], afterDecision: decidedStacks.has(s.stackId) || undefined, at } } : s))
+          return { ...p, readCostUsd: p.readCostUsd + result.usage.costUsd, shots: scoreAndSuggest(shots, scoring(p, get().learned)) }
+        })
+        set((s) => ({ comparing: { ...s.comparing, done: Math.min(bursts.length, i + chunk.length) } }))
+      }
+    } catch (err) {
+      get().notify(errorText(err))
+    } finally {
+      set((s) => ({ comparing: { ...s.comparing, running: false } }))
     }
   },
 

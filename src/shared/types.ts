@@ -355,6 +355,22 @@ export interface Shot {
   error?: string
   /** What Claude proposed for this frame through the Claude connection: a proposal only, until accepted. */
   claude?: ClaudeMark
+  /** What Claude said when it compared this frame's burst side by side at preview size (a close call). */
+  compare?: CompareMark
+}
+
+/** Claude's side-by-side verdict on one frame of a close-call burst. */
+export interface CompareMark {
+  /** The frame Claude would keep from the burst. */
+  chosen: boolean
+  /** A second frame also worth keeping: a different picture, not a near copy. */
+  second?: boolean
+  /** Why, in a sentence, for the chosen and second frames; what holds it back for the others. */
+  note?: string
+  confidence?: 'low' | 'medium' | 'high'
+  /** Compared after the photographer had decided something in the burst: not counted for or against Claude. */
+  afterDecision?: boolean
+  at: number
 }
 
 /** A pick or reject Claude proposed while helping to cull. It never counts as the photographer's own choice. */
@@ -656,6 +672,7 @@ export interface StudioApi {
   ai: {
     story(req: StoryRequest): Promise<StoryAdvice>
     read(req: ReadRequest): Promise<ReadResult>
+    compare(req: CompareRequest): Promise<CompareResult>
     essence(req: EssenceRequest): Promise<StyleEssence>
     nameFaces(req: NameFacesRequest): Promise<NameFacesResult>
     developStyle(req: DevelopStyleRequest): Promise<StyleProposal>
@@ -799,6 +816,22 @@ export interface ReadRequest {
   /** What the app has learned about this photographer and what they have chosen so far, in plain text. */
   context?: string
   frames: { shotId: string; scene: number; time: string; shotType: ShotType; flaws: string; people?: string; decided?: string }[]
+}
+
+export interface CompareRequest {
+  projectId: string
+  genre: Genre
+  brief: Brief
+  styleNotes: string
+  /** What the app has learned about this photographer, in plain text. */
+  context?: string
+  /** Close-call bursts: their frames, strongest first by Sift's own score. */
+  bursts: { frames: { shotId: string; flaws: string; people?: string }[] }[]
+}
+
+export interface CompareResult {
+  marks: Record<string, Omit<CompareMark, 'at'>>
+  usage: Usage
 }
 
 export interface ReadResult {

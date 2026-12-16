@@ -112,7 +112,7 @@ export function Overview(): React.JSX.Element {
 
 // --- your eye ---------------------------------------------------------------------
 
-const JUDGE_NAMES: Record<Judge, string> = { sift: "Sift's suggestions", claude: "Claude's proposals", read: "Claude's in-app reads" }
+const JUDGE_NAMES: Record<Judge, string> = { sift: "Sift's suggestions", claude: "Claude's proposals", read: "Claude's in-app reads", compare: "Claude's side-by-side choices" }
 
 const ratio = (a: number, b: number): string => (b ? `${share(a, b)}%` : '–')
 
@@ -126,7 +126,7 @@ function cardLine(c: Card | undefined): string {
 function Scorecard({ cards }: { cards: Record<string, Card> }): React.JSX.Element | null {
   const total = totalOf(Object.values(cards))
   if (!total.hand) return null
-  const rows: { name: string; frames?: Tally; moments?: Tally }[] = (['sift', 'claude', 'read'] as Judge[])
+  const rows: { name: string; frames?: Tally; moments?: Tally }[] = (['sift', 'claude', 'read', 'compare'] as Judge[])
     .filter((j) => total.frames[j])
     .map((j) => ({ name: JUDGE_NAMES[j], frames: total.frames[j], moments: total.moments[j] }))
   if (total.siftUnprompted) rows.splice(1, 0, { name: 'Sift, where nothing was shown', frames: total.siftUnprompted })

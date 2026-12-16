@@ -4,7 +4,7 @@ The aim: every decision the photographer makes should make the next suggestion
 better, and the app should be able to prove that it has.
 
 **What is learned from.** Each frame the photographer deals with becomes an example:
-36 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type, Claude's proposal,
+37 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type, Claude's proposal,
 position within its burst, Claude's read if there is one, tone and colour) and what
 they did with it. Examples are kept across projects in `learning.json`.
 
@@ -82,6 +82,14 @@ its best frame:
 None of this suggests a reject: a moment that misses the cut stays visible as an
 alternate, and Second look still lists moments nothing was kept from. The keep rate comes
 from the scorecard's `keeping` count and leaves the shoot being scored out.
+
+**Close calls compared side by side.** In Cull with Claude, *Compare close calls* sends
+the undecided bursts Sift cannot settle (best two frames within 10 points, the rules and the
+learned taste disagreeing, or a second keeper suggested) to Claude at preview size, up to
+four frames each, and asks which one to keep and whether a second is a different picture
+worth keeping. The chosen frame gains 8 points and a second 4, with Claude's reason shown;
+the choice is a taste-model measurement (`claudeCompare`) and a row of the scorecard, so
+its say is earned like everything else.
 
 **Claude's proposals** are one of the measurements (`claudeProposal`: keep 1, reject -1,
 unsure half). Accepted proposals and proposals made after the decision are zeroed in the
