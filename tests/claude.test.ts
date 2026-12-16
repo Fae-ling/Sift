@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { applyMarks, CLAUDE_TOOLS } from '../src/shared/claudeTools'
+import { callTool, type ClaudeSource } from '../src/main/claudeTools'
+import { handle } from '../src/mcp/protocol'
+import type { ClaudeMarkInput, Project, Shot } from '../src/shared/types'
+
+const shot = (id: string, patch: Partial<Shot> = {}): Shot => ({ id, path: `C:/shoot/${id}.CR3`, name: `${id}.CR3`, time: 1_700_000_000_000 + Number(id.slice(1)) * 1000, width: 6000, height: 4000, decision: null, rating: 0, ...patch })
+
+function fake(shots: Shot[], live: Shot[] | null = null): ClaudeSource & { project: Project; proposed: ClaudeMarkInput[][] } {
+  const project = { id: 'p1', name: 'Novak wedding', genre: 'wedding', brief: { client: 'Novak' }, shots, updatedAt: 1 } as unknown as Project
+  const src = {
+    project,
+    proposed: [] as ClaudeMarkInput[][],
+    listProjects: async () => [{ id: 'p1', name: 'Novak wedding', genre: 'wedding', client: 'Novak', updatedAt: 1, shotCount: shots.length, pickCount: 0 }] as never,
+    loadProject: async () => src.project,
+    liveShots: async () => live,
+    image: async (_p: string, id: string) => (id === 'f1' ? Buffer.from('jpeg') : null),
+    propose: async (_p: string, marks: ClaudeMarkInput[]) => {
+      src.proposed.push(marks)
+      src.project = applyMarks(src.project, marks).project
+      return marks.length
+    }
+  }
+  return src
+}
+
+const textOf = (r: Awaited<ReturnType<typeof callTool>>): string => (r.content[0] as { text: string }).text
+
+describe('Claude tools', () => {
+  const shots = [shot('f1', { sceneId: 1, stackId: 1, suggestion: 'pick' }), shot('f2', { sceneId: 1, stackId: 1, suggestion: 'reject', decision: 'reject' }), shot('f3', { sceneId: 2, stackId: 2 })]
+
+  it('finds a shoot by id or by part of its name', async () => {
+    expect(JSON.parse(textOf(await callTool(fake(shots), 'shoot_overview', { shoot: 'novak' }))).id).toBe('p1')
+    const miss = await callTool(fake(shots), 'shoot_overview', { shoot: 'Dvorak' })
+    expect(miss.isError).toBe(true)
+  })
+
+  it('sums up each scene and says when scores are missing', async () => {
+    const o = JSON.parse(textOf(await callTool(fake(shots), 'shoot_overview', { shoot: 'p1' })))
+    expect(o.scenes).toHaveLength(2)
+    expect(o.scenes[0]).toMatchObject({ scene: 1, frames: 2, rejected: 1, undecided: 1, suggested: 1, bursts: 1 })
+    expect(o.scores).toMatch(/not open/)
+  })
+
+  it('lists frames by filter, with scores from the open window', async () => {
+    const live = shots.map((s) => ({ ...s, score: { overall: 81.4, craft: 70, moment: null, focus: 1, exposure: 1, faces: null, notes: ['sharp'], momentNotes: [], tags: [], warnings: ['blink'], gem: false } })) as Shot[]
+    const r = JSON.parse(textOf(await callTool(fake(shots, live), 'list_frames', { shoot: 'p1', show: 'undecided' })))
+    expect(r.total).toBe(2)
+    expect(r.frames[0]).toMatchObject({ id: 'f1', score: 81, warnings: ['blink'], suggestion: 'pick' })
+    expect(r.frames[0].moment).toBeUndefined()
+  })
+
+  it('shows pictures and caps how many at once', async () => {
+    const r = await callTool(fake(shots), 'view_frames', { shoot: 'p1', frames: ['f1', 'f3.CR3'] })
+    expect(r.content.map((c) => c.type)).toEqual(['text', 'image', 'text'])
+    expect(textOf(r)).toContain('f1.CR3')
+    const many = await callTool(fake(shots), 'view_frames', { shoot: 'p1', frames: ['f1', 'f2', 'f3', 'f1', 'f2'], size: 'large' })
+    expect(many.isError).toBe(true)
+  })
+
+  it('records proposals by file name and refuses unknown frames or decisions', async () => {
+    const src = fake(shots)
+    await callTool(src, 'propose', { shoot: 'p1', marks: [{ frame: 'f3', decision: 'pick', note: 'best smile' }] })
+    expect(src.project.shots[2].claude).toMatchObject({ decision: 'pick', note: 'best smile' })
+    expect((await callTool(src, 'propose', { shoot: 'p1', marks: [{ frame: 'f9', decision: 'pick' }] })).isError).toBe(true)
+    expect((await callTool(src, 'propose', { shoot: 'p1', marks: [{ frame: 'f1', decision: 'keep' }] })).isError).toBe(true)
+    expect(src.proposed).toHaveLength(1)
+  })
+})
+
+describe('applyMarks', () => {
+  it("sets and clears proposals without touching the photographer's decision", () => {
+    const p = { shots: [shot('f1', { decision: 'reject' }), shot('f2')] }
+    const once = applyMarks(p, [{ id: 'f1', decision: 'pick' }], 5)
+    expect(once.changed).toBe(1)
+    expect(once.project.shots[0]).toMatchObject({ decision: 'reject', claude: { decision: 'pick', at: 5 } })
+    const cleared = applyMarks(once.project, [{ id: 'f1', decision: 'clear' }])
+    expect(cleared.project.shots[0].claude).toBeUndefined()
+  })
+})
+
+describe('MCP protocol', () => {
+  const ok = async (): Promise<never> => ({ content: [{ type: 'text', text: 'done' }] }) as never
+  it('answers initialize and lists the tools', async () => {
+    const init = (await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, ok, '1')) as { result: { protocolVersion: string } }
+    expect(init.result.protocolVersion).toBe('2025-06-18')
+    const list = (await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ok, '1')) as { result: { tools: unknown[] } }
+    expect(list.result.tools).toHaveLength(CLAUDE_TOOLS.length)
+  })
+  it('ignores notifications and says when Sift is closed', async () => {
+    expect(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }, ok, '1')).toBeNull()
+    const down = (await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_shoots' } }, () => Promise.reject(new Error('ECONNREFUSED')), '1')) as { result: { isError: boolean } }
+    expect(down.result.isError).toBe(true)
+  })
+})

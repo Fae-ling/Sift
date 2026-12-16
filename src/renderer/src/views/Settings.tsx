@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MODELS, type UpdateStatus } from '@shared/types'
+import { MODELS, type ClaudeLinkStatus, type UpdateStatus } from '@shared/types'
 import { useStore } from '../store'
 import { PageHeader } from '../components/PageHeader'
 
@@ -30,6 +30,8 @@ export function SettingsView(): React.JSX.Element {
           style, the story sequence, the photo diagnosis, shaping a look). They send small previews and your text to
           Anthropic's Claude API. Each shows an estimate first and the real cost after.</p>
       </div>
+
+      <ClaudeLink />
 
       <h2>Spent on advice</h2>
       <div className="stats" style={{ maxWidth: 420 }}>
@@ -226,6 +228,62 @@ function AutoBackups(props: { notify: (m: string) => void; fail: (e: unknown) =>
           </div>
         ))}
       </div>
+    </>
+  )
+}
+
+/** Letting the Claude desktop app (or Claude Code) use Sift to help cull. */
+function ClaudeLink(): React.JSX.Element {
+  const { settings, saveSettings, notify } = useStore()
+  const [status, setStatus] = useState<ClaudeLinkStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => void window.studio.claude.status().then(setStatus), [settings.claudeLink])
+  const snippet = status ? JSON.stringify({ mcpServers: { sift: status.config } }, null, 2) : ''
+
+  const install = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      setStatus(await window.studio.claude.install())
+      notify('Sift was added to the Claude desktop app. Quit Claude fully (also from the tray) and open it again.')
+    } catch (err) {
+      notify(err instanceof Error ? err.message.replace(/^Error invoking remote method [^:]+: (Error: )?/, '') : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <h2>Let Claude use Sift</h2>
+      <p className="muted small">
+        With this on, Claude in the Claude desktop app (or Claude Code) can look through your shoots while Sift is open: the
+        scenes and bursts, the previews, Sift's suggestions and scores. It proposes picks and rejects with a reason each; they
+        show in Cull as Claude's proposals, and nothing counts until you accept it. Your originals are never touched. Previews
+        Claude looks at go to Anthropic under your Claude plan, not your API key.
+      </p>
+      <div className="row">
+        <label className="switch">
+          <input type="checkbox" checked={settings.claudeLink} onChange={(e) => void saveSettings({ claudeLink: e.target.checked })} aria-label="Let Claude use Sift while it is open" />
+          <span />
+        </label>
+        <span>Let Claude use Sift while it is open</span>
+      </div>
+      {settings.claudeLink && status && (
+        <>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button onClick={() => void install()} disabled={busy}>
+              {status.installed ? 'Add to the Claude desktop app again' : 'Add to the Claude desktop app'}
+            </button>
+            <button className="ghost" onClick={() => void navigator.clipboard.writeText(snippet).then(() => notify('Copied.'))}>
+              Copy the setup for other apps
+            </button>
+          </div>
+          <p className="muted small">
+            {status.installed ? 'Sift is listed in the Claude desktop app. ' : status.configFile ? '' : 'The Claude desktop app was not found here. '}
+            After adding it, quit Claude fully and open it again, then ask it, for example, &ldquo;Help me cull my last shoot in Sift.&rdquo;
+          </p>
+        </>
+      )}
     </>
   )
 }

@@ -37,6 +37,7 @@ const api: StudioApi = {
   readRatings: call('readRatings'),
   spend: call('spend'),
   settings: { get: call('settings:get'), set: call('settings:set') },
+  claude: { status: call('claude:status'), install: call('claude:install'), onAsk: (fn) => listen('claude:ask', fn), answer: call('claude:answer') },
   openWorkshop: call('workshop:open'),
   focusStudio: call('studio:focus'),
   onChanged: (fn) => listen('changed', fn),

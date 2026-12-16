@@ -36,7 +36,7 @@ const exists = (p: string): Promise<boolean> => fs.stat(p).then(() => true, () =
 /** Everything learned and decided, without the preview caches (which can be rebuilt). Paths are relative to root. */
 export async function dataFiles(root: string): Promise<string[]> {
   const out: string[] = []
-  for (const name of await fs.readdir(root)) if (name.endsWith('.json') && name !== 'update.json') out.push(name)
+  for (const name of await fs.readdir(root)) if (name.endsWith('.json') && name !== 'update.json' && name !== 'claude-link.json') out.push(name)
   const projects = join(root, 'projects')
   for (const id of await fs.readdir(projects).catch(() => [] as string[])) {
     for (const f of ['project.json', 'analysis.json']) {

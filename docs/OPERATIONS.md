@@ -16,6 +16,26 @@ API re-reads it at a tenth of the input price. The actual cost shown already cou
 the estimate does not, so the real figure can come in lower.
 With no key, everything else still works.
 
+## Claude connection
+
+*Let Claude use Sift* (Settings) runs a small server inside Sift on `127.0.0.1` only, with a
+fresh random token written to `claude-link.json` in the data folder each time Sift starts
+(it is left out of backups). Claude starts a bridge, `out/main/mcp.js`, on Sift's own
+executable (`ELECTRON_RUN_AS_NODE=1`); it speaks the Model Context Protocol over stdio and
+passes each tool call to the open app. *Add to the Claude desktop app* adds a `sift` entry
+under `mcpServers` in `%APPDATA%\Claude\claude_desktop_config.json` (and in the Microsoft
+Store install's own copy, if there is one), keeping the previous file as
+`claude_desktop_config.json.before-sift`. Quit Claude fully and open it again afterwards.
+*Copy the setup for other apps* gives the same entry for Claude Code or other MCP clients.
+
+The tools: `list_shoots`, `shoot_overview`, `list_frames`, `view_frames` (thumbnails, or
+previews scaled to 1568 px) and `propose`. Scores exist only while the shoot is open in
+Sift; otherwise Claude sees the stored suggestions and decisions without them. Proposals to
+the open shoot go through the window, so they never overwrite unsaved work; proposals to a
+closed shoot are written to its project file. Claude never sets a decision, rating or
+sidecar. Previews it looks at are sent to Anthropic as part of your Claude conversation,
+under your Claude plan rather than your API key.
+
 ## Updating without losing anything
 
 Everything Sift learns and every project live in `%APPDATA%\Sift`, never in the

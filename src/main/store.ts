@@ -224,6 +224,8 @@ interface StoredSettings {
   guide?: Settings['guide']
   /** Ask why when a frame is rejected. */
   askWhy?: boolean
+  /** Claude may use Sift while it is open. */
+  claudeLink?: boolean
 }
 const settingsFile = (): string => join(app.getPath('userData'), 'settings.json')
 /** Used when the OS offers no encrypted storage: the key then lives for this session only. */
@@ -257,11 +259,12 @@ export async function getModel(): Promise<string> {
 
 export async function getSettings(): Promise<Settings> {
   const s = await readStored()
-  return { hasApiKey: !!(await getApiKey()), model: await getModel(), guide: s.guide ?? { step: 0, done: false }, askWhy: s.askWhy ?? true }
+  return { hasApiKey: !!(await getApiKey()), model: await getModel(), guide: s.guide ?? { step: 0, done: false }, askWhy: s.askWhy ?? true, claudeLink: s.claudeLink ?? false }
 }
 
-export async function setSettings(patch: { apiKey?: string; model?: string; guide?: Settings['guide']; askWhy?: boolean }): Promise<Settings> {
+export async function setSettings(patch: { apiKey?: string; model?: string; guide?: Settings['guide']; askWhy?: boolean; claudeLink?: boolean }): Promise<Settings> {
   const s = await readStored()
+  if (patch.claudeLink !== undefined) s.claudeLink = patch.claudeLink
   if (patch.guide) s.guide = patch.guide
   if (patch.askWhy !== undefined) s.askWhy = patch.askWhy
   if (patch.model && MODELS.some((m) => m.id === patch.model)) s.model = patch.model

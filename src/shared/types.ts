@@ -331,6 +331,23 @@ export interface Shot {
   rating: number
   /** Set when the file could not be read or analysed. */
   error?: string
+  /** What Claude proposed for this frame through the Claude connection: a proposal only, until accepted. */
+  claude?: ClaudeMark
+}
+
+/** A pick or reject Claude proposed while helping to cull. It never counts as the photographer's own choice. */
+export interface ClaudeMark {
+  decision: 'pick' | 'reject'
+  /** Why, in a sentence, as Claude put it. */
+  note?: string
+  at: number
+}
+
+/** One proposal sent by Claude: clear removes its earlier proposal. */
+export interface ClaudeMarkInput {
+  id: string
+  decision: 'pick' | 'reject' | 'clear'
+  note?: string
 }
 
 export interface StoryAdvice {
@@ -421,7 +438,23 @@ export interface Settings {
   guide: { step: number; done: boolean }
   /** Ask why when a frame is rejected (a row of reasons appears; a key answers it). */
   askWhy: boolean
+  /** Claude (the desktop app or Claude Code) may use Sift while it is open. */
+  claudeLink: boolean
 }
+
+/** How the Claude connection stands, for the Settings page. */
+export interface ClaudeLinkStatus {
+  on: boolean
+  /** The entry to add under mcpServers in Claude's configuration. */
+  config: { command: string; args: string[]; env: Record<string, string> }
+  /** Where the Claude desktop app keeps its configuration, if it was found. */
+  configFile: string | null
+  /** Sift is already listed there. */
+  installed: boolean
+}
+
+/** A question the main process asks the studio window on Claude's behalf. */
+export type ClaudeAsk = { id: number; kind: 'frames'; projectId: string } | { id: number; kind: 'mark'; projectId: string; marks: ClaudeMarkInput[] }
 
 export interface UpdateStatus {
   current: string
@@ -537,7 +570,14 @@ export interface StudioApi {
   spend(): Promise<Record<string, number>>
   settings: {
     get(): Promise<Settings>
-    set(patch: { apiKey?: string; model?: string; guide?: Settings['guide']; askWhy?: boolean }): Promise<Settings>
+    set(patch: { apiKey?: string; model?: string; guide?: Settings['guide']; askWhy?: boolean; claudeLink?: boolean }): Promise<Settings>
+  }
+  /** Letting Claude use Sift: how it stands, adding Sift to the Claude desktop app, and answering Claude's questions. */
+  claude: {
+    status(): Promise<ClaudeLinkStatus>
+    install(): Promise<ClaudeLinkStatus>
+    onAsk(fn: (ask: ClaudeAsk) => void): () => void
+    answer(id: number, value: unknown): Promise<void>
   }
   /** Opens the workshop window (what the app has learned, and training), at a section if given. */
   openWorkshop(section?: string): Promise<void>
