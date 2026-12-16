@@ -130,6 +130,10 @@ label.check input { margin-top: 3px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--s3); margin: var(--s4) 0; }
 .bar { height: 6px; background: var(--sunk); border-radius: 3px; overflow: hidden; }
 .bar > div { height: 100%; background: linear-gradient(90deg, var(--teal), #3f9c94); transition: width .2s; }
+.bar.indeterminate > div { width: 30%; animation: bar-sweep 1.2s ease-in-out infinite; }
+@keyframes bar-sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .bar.indeterminate > div { animation: none; width: 100%; opacity: .5; } }
+.past-form .form-error { color: var(--reject); }
 .chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); margin: 0 4px 4px 0; white-space: nowrap; line-height: 18px; }
 .chip.warn { color: var(--warn); border-color: #6b5432; }
 .chip.pick { color: var(--pick); border-color: #2f5e47; }
