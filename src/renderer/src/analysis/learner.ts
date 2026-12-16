@@ -68,7 +68,9 @@ export const FEATURES: Feature[] = [
   { key: 'gesture', more: 'a telling gesture', less: 'bodies at rest' },
   { key: 'happening', more: 'frames where something recognisable is happening', less: 'frames where nothing in particular happens' },
   // Added after FEATURE_VERSION 2: older examples count it as zero, which is "no proposal".
-  { key: 'claudeProposal', more: 'frames Claude proposed keeping', less: "you often go against Claude's proposals" }
+  { key: 'claudeProposal', more: 'frames Claude proposed keeping', less: "you often go against Claude's proposals" },
+  { key: 'glance', more: 'you often keep a downward glance', less: 'you avoid eyes looking down' },
+  { key: 'eyesVsBest', more: 'the take with the sharpest eyes', less: 'you do not insist on the sharpest eyes in a burst' }
 ]
 
 const index = Object.fromEntries(FEATURES.map((f, i) => [f.key, i])) as Record<string, number>
@@ -121,6 +123,9 @@ export function featuresOf(shot: Shot, stack: Shot[]): number[] {
   set('gesture', score.gesture?.intensity ?? 0)
   set('happening', score.happens?.length ? 1 : 0)
   // What full Claude proposed through the connection: keep 1, reject -1, unsure half of that, none 0.
+  set('glance', warn('glance'))
+  // How the eyes compare with the sharpest eyes of the same burst: the comparison a burst is decided on.
+  set('eyesVsBest', score.faces === null ? 0 : ((score.eyes ?? 0) - Math.max(...stack.map((s) => s.score?.eyes ?? 0))) / 100)
   set('claudeProposal', shot.claude ? (shot.claude.decision === 'pick' ? 1 : -1) * (shot.claude.unsure ? 0.5 : 1) : 0)
   return x
 }

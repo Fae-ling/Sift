@@ -4,7 +4,7 @@ The aim: every decision the photographer makes should make the next suggestion
 better, and the app should be able to prove that it has.
 
 **What is learned from.** Each frame the photographer deals with becomes an example:
-34 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type, Claude's proposal,
+36 named measurements (focus, eyes, joy, closeness, laughter, each flaw, shot type, Claude's proposal,
 position within its burst, Claude's read if there is one, tone and colour) and what
 they did with it. Examples are kept across projects in `learning.json`.
 
@@ -51,6 +51,18 @@ how many you kept (wasted picks); and per burst, whether it kept something exact
 did. Only choices made by hand count; Sift's calls on unprompted bursts are shown apart.
 It is kept per project in `learning.json` (`cards`), refreshed whenever the app relearns and
 by re-estimating all projects.
+
+**Eyes and focus.** Eye sharpness is measured on the largest picture the file holds, with
+the eye band scaled to 160 px wide, and compared with the sharp eyes of faces of about the
+same size (within a factor of 1.6), in the scene if there are eight such faces, else in the
+shoot. A wide shot's small eyes are no longer held to a close-up's standard, and two camera
+bodies with different preview sizes compare fairly. The face model's "blink" rises for a
+downward glance too: where the lids are still apart (gap over eye width at least 0.1) and
+the model reads the eyes as looking down, the frame is flagged *looking down* instead of
+*closed eyes*. A glance costs less than shut eyes and is never a reject by itself; the
+ledger and the taste model (`glance`, `eyesVsBest`) learn whether you keep them. Frames
+imported before this have no full-size eye measure or lid gap: they use the older measure
+and the face model alone until imported again.
 
 **How many frames a moment earns** (`keepPerMoment` in `scoring.ts`). After each burst has
 its best frame:
