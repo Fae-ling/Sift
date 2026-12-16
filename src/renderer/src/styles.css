@@ -179,6 +179,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 .thumb .w.gem { color: var(--gem); }
 .thumb .claude-mark { position: absolute; right: 3px; bottom: 2px; font-size: 9px; line-height: 1; padding: 2px 3px; border-radius: 3px; background: rgba(0,0,0,.72); color: #fff; font-weight: 600; }
 .thumb .claude-mark.pick { color: var(--accent); }
+.claude-notes { max-height: 220px; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .claude-proposal { border-top: 1px solid var(--line); padding-top: 8px; }
 .claude-proposal .row { display: flex; gap: 6px; margin-top: 4px; }
 .thumb .stars { position: absolute; left: 4px; bottom: 2px; font-size: 9px; color: #fff; text-shadow: 0 0 3px #000; }

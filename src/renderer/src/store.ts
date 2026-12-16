@@ -18,7 +18,7 @@ import {
   type Shot
 } from '@shared/types'
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
-import { applyMarks } from '@shared/claudeTools'
+import { applyMarks, briefCheck } from '@shared/claudeTools'
 import { groupShots } from './analysis/grouping'
 import { emptyLearning, examplesOf, FEATURE_VERSION, isBlindBurst, learn as learnTaste, trimmed, type Learned as Taste, type LearningData } from './analysis/learner'
 import { ingestShot, previewUrl } from './analysis/pipeline'
@@ -43,7 +43,7 @@ import { digest, emptyGuidance, forgivePriors, GUIDANCE_VERSION, priorOf, toProp
 
 type ViewBase = 'projects' | 'profiles' | 'emotions' | 'training' | 'look' | 'brief' | 'import' | 'cull' | 'story' | 'match' | 'export' | 'learn' | 'settings'
 export type View = ViewBase | 'people' | 'overview' | 'taste' | 'gestures' | 'words' | 'reasons' | 'claude' | 'review'
-export type Filter = 'all' | 'claude' | 'suggested' | 'undecided' | 'picks' | 'rejects' | 'warnings' | 'gems' | 'unkept' | 'must' | 'relook' | 'key'
+export type Filter = 'all' | 'claude' | 'unsure' | 'suggested' | 'undecided' | 'picks' | 'rejects' | 'warnings' | 'gems' | 'unkept' | 'must' | 'relook' | 'key'
 
 interface IngestState {
   running: boolean
@@ -667,6 +667,12 @@ async function openFor(get: Get, projectId: string): Promise<Project> {
   return get().project!
 }
 
+/** The shoot as the window holds it when open, else as stored. */
+async function shootFor(get: Get, projectId: string): Promise<Project> {
+  const open = get().project
+  return open?.id === projectId ? open : await window.studio.projects.load(projectId)
+}
+
 const fileNames = (project: Project, ids: string[]): string[] => ids.slice(0, 40).map((id) => project.shots.find((s) => s.id === id)?.name ?? id)
 
 /** Work Claude starts through the Claude connection: what the photographer could do with the same buttons. */
@@ -701,6 +707,16 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
         note: "agreement is the share of moments where Sift's keeper is a frame the photographer kept. The photographer sees these under More filters, Another look."
       }
     }
+    case 'brief':
+    case 'journal': {
+      const change = (p: Project): Project =>
+        action.do === 'brief' ? { ...p, brief: { ...p.brief, ...action.brief } } : { ...p, journal: [...(p.journal ?? []), { at: Date.now(), text: action.text }].slice(-50) }
+      if (get().project?.id === action.projectId) get().update(change)
+      else await window.studio.projects.save(change(await window.studio.projects.load(action.projectId)), false)
+      return action.do === 'brief' ? { saved: true, brief: change(await shootFor(get, action.projectId)).brief } : { saved: true }
+    }
+    case 'check':
+      return briefCheck(await shootFor(get, action.projectId))
     case 'import': {
       if (get().ingest.running) throw new Error('An import is already running in Sift (see progress).')
       const files = await window.studio.scan(action.folder).catch(() => {
@@ -2026,6 +2042,8 @@ export function visibleShots(shots: Shot[], filter: Filter, relook?: Relook | nu
       return shots.filter((s) => s.score?.keyPeople?.length)
     case 'claude':
       return shots.filter((s) => s.claude)
+    case 'unsure':
+      return shots.filter((s) => s.claude?.unsure)
     case 'suggested':
       return shots.filter((s) => s.suggestion === 'pick' || s.decision === 'pick')
     case 'undecided':

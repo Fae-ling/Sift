@@ -18,7 +18,7 @@ function call(name: string, args: Record<string, unknown>): Promise<ToolResult> 
   const body = JSON.stringify({ name, arguments: args })
   return new Promise((resolve, reject) => {
     const req = request(
-      { host: '127.0.0.1', port: link.port, path: '/call', method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${link.token}`, 'content-length': Buffer.byteLength(body) }, timeout: 120_000 },
+      { host: '127.0.0.1', port: link.port, path: '/call', method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${link.token}`, 'content-length': Buffer.byteLength(body) }, timeout: 600_000 },
       (res) => {
         const chunks: Buffer[] = []
         res.on('data', (c: Buffer) => chunks.push(c))
