@@ -109,6 +109,14 @@ labelled Green is rescued. Confirmed picks and frames in the story sequence coun
 (unless the story holds nearly every pick); a drop or a rescue is learned as the decision, at
 double weight, and the scorecard judges against it.
 
+**Where a burst ends** (`grouping.ts`). Frames of one camera are one moment when their
+fingerprints are at most 14 of 64 bits apart (and, if more than 8 s apart, show as many
+people), or up to 24 bits apart when taken within 2 s at the same brightness with the same
+people: a pan or zoom inside a burst. Every split and join made by hand is kept
+(`knowledge.json`, `bursts`): that pair stays as the photographer left it on any regrouping,
+and once there are 6 the thresholds are fitted to them, as close to the defaults as agrees
+with them. Shown in Workshop, Your eye.
+
 ## Possible next steps
 
 - *Learn from the client.* Import the list of images a client favourited or ordered in

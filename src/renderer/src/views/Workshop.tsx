@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Estimate, ProjectSummary } from '@shared/types'
 import { ledgerEntries, mergedLedger, reasonCounts, vocabulary, emptyReasons, type LedgerEntry } from '../analysis/knowledge'
 import { leanings, MIN_TESTED_PAIRS } from '../analysis/learner'
+import { DEFAULT_RULE, fitRule, MIN_BURST_JUDGEMENTS } from '../analysis/grouping'
 import { MIN_KEEPING_MOMENTS, share, totalOf, type Judge, type Scorecard as Card, type Tally } from '../analysis/scorecard'
 import { PageHeader } from '../components/PageHeader'
 import { useStore, type View } from '../store'
@@ -185,6 +186,23 @@ function Scorecard({ cards }: { cards: Record<string, Card> }): React.JSX.Elemen
   )
 }
 
+/** What the photographer's splits and joins have taught about where a burst ends. */
+function BurstLine(): React.JSX.Element | null {
+  const { knowledge } = useStore()
+  const judged = knowledge.bursts ?? []
+  if (!judged.length) return null
+  const rule = fitRule(judged)
+  const fitted = judged.length >= MIN_BURST_JUDGEMENTS
+  return (
+    <p className="small muted" style={{ marginTop: 8 }}>
+      Bursts: {judged.length} split{judged.length === 1 ? '' : 's'} and join{judged.length === 1 ? '' : 's'} by hand.{' '}
+      {fitted
+        ? `Frames now count as one moment up to ${rule.maxDistance} of 64 fingerprint bits apart${rule.panGap ? `, or ${rule.panDistance} when taken within ${rule.panGap} s (a pan or zoom)` : ''}${rule.maxDistance === DEFAULT_RULE.maxDistance && rule.panDistance === DEFAULT_RULE.panDistance && rule.panGap === DEFAULT_RULE.panGap ? ', the same as the defaults' : ''}. Used on the next import or regrouping.`
+        : `After ${MIN_BURST_JUDGEMENTS} the thresholds are fitted to them; the pairs you set are kept as you left them either way.`}
+    </p>
+  )
+}
+
 export function Taste(): React.JSX.Element {
   const { taste, tasteData, setBlindBursts, relearn, forgetLearning, setIgnoredMeasurement, forgetProjectDecisions, notify } = useStore()
   const [confirm, setConfirm] = useState(false)
@@ -229,6 +247,7 @@ export function Taste(): React.JSX.Element {
         </p>
       )}
       <Scorecard cards={tasteData.cards ?? {}} />
+      <BurstLine />
       <label className="check">
         <input type="checkbox" checked={tasteData.blindBursts} onChange={(e) => setBlindBursts(e.target.checked)} />
         <span>Show about one moment in ten without a suggestion, so my unprompted choice can be learned from</span>
