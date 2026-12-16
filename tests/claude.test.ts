@@ -115,6 +115,27 @@ describe('brief and hand-off', () => {
   })
 })
 
+describe('What Claude sees of the app', () => {
+  it("gives each frame the taste model's figure, key people and what it brings", async () => {
+    const score = { overall: 80, craft: 70, moment: 85, warnings: [], notes: [], momentNotes: [], gem: false, learned: 91.4, rules: 72.2, learnedWhy: ['laughter'], keyPeople: ['Bride'], assets: ['laughter'], flaws: ['soft focus'], must: true, emotion: { name: 'joy', intensity: 0.8 } }
+    const shots = [shot('f1', { sceneId: 1, stackId: 1, score: score as never })]
+    const row = JSON.parse(textOf(await callTool(fake(shots, shots), 'list_frames', { shoot: 'Novak' }))).frames[0]
+    expect(row).toMatchObject({ learned: 91, rules: 72, learnedWhy: ['laughter'], keyPeople: ['Bride'], brings: ['laughter'], against: ['soft focus'], mustHaveChapter: true, emotion: 'joy' })
+  })
+  it('shows the story plan and where colour matching stands', async () => {
+    const src = fake([shot('f1', { sceneId: 1 })])
+    src.project = { ...src.project, storyPlan: [{ name: 'Vows', look: 'hands', must: true }], colourMatch: { anchors: { 1: 'f1' }, master: null, runs: [{ id: 'r', at: 0, sceneIds: [1], paths: [], sample: true }] } } as Project
+    const o = JSON.parse(textOf(await callTool(src, 'shoot_overview', { shoot: 'Novak' })))
+    expect(o.storyPlan[0].name).toBe('Vows')
+    expect(o.colourMatch).toMatchObject({ anchorsChosenByHand: 1, scenesMatched: [1], onlyTheSampleSoFar: true })
+  })
+  it("asks the window for the photographer's taste", async () => {
+    const src = fake([])
+    await callTool(src, 'photographer_taste')
+    expect(src.actions).toEqual([{ do: 'taste' }])
+  })
+})
+
 describe('applyMarks', () => {
   it("sets and clears proposals without touching the photographer's decision", () => {
     const p = { shots: [shot('f1', { decision: 'reject' }), shot('f2')] }

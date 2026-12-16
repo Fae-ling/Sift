@@ -67,6 +67,16 @@ export function frameRow(s: Shot): Record<string, unknown> {
     const notes = [...s.score.notes, ...s.score.momentNotes].slice(0, 3)
     if (notes.length) row.notes = notes
     if (s.score.happening) row.happening = s.score.happening
+    if (s.score.learned !== undefined) row.learned = Math.round(s.score.learned)
+    if (s.score.rules !== undefined) row.rules = Math.round(s.score.rules)
+    if (s.score.learnedWhy?.length) row.learnedWhy = s.score.learnedWhy
+    if (s.score.emotion) row.emotion = s.score.emotion.name
+    if (s.score.gesture) row.gesture = s.score.gesture.name
+    if (s.score.keyPeople?.length) row.keyPeople = s.score.keyPeople
+    if (s.score.assets?.length) row.brings = s.score.assets
+    if (s.score.flaws?.length) row.against = s.score.flaws
+    if (s.score.tradeoff) row.tradeoff = s.score.tradeoff
+    if (s.score.must) row.mustHaveChapter = true
   }
   if (s.read?.note) row.read = s.read.note
   if (s.chapter) row.chapter = s.chapter
@@ -85,6 +95,20 @@ const count = (shots: Shot[]): Record<string, number> => ({
   proposed: shots.filter((s) => s.claude).length
 })
 
+/** Where the Match colour step stands: Claude can see it, not run it (it writes develop settings). */
+function colourState(project: Project): Record<string, unknown> | string {
+  const cm = project.colourMatch
+  if (!cm || (!cm.runs.length && !cm.master && !Object.keys(cm.anchors).length)) return 'not used yet'
+  const last = cm.runs.at(-1)
+  return {
+    anchorsChosenByHand: Object.keys(cm.anchors).length,
+    masterLook: cm.master ? cm.master.split(/[\\/]/).pop() : undefined,
+    scenesMatched: [...new Set(cm.runs.filter((r) => !r.undone).flatMap((r) => r.sceneIds))],
+    onlyTheSampleSoFar: cm.runs.every((r) => r.sample || r.undone) || undefined,
+    lastRun: last ? new Date(last.at).toISOString().slice(0, 10) : undefined
+  }
+}
+
 export function overview(project: Project, shots: Shot[], live: boolean): Record<string, unknown> {
   const scenes = new Map<number, Shot[]>()
   for (const s of [...shots].sort((a, b) => a.time - b.time)) scenes.set(s.sceneId ?? 0, [...(scenes.get(s.sceneId ?? 0) ?? []), s])
@@ -93,6 +117,8 @@ export function overview(project: Project, shots: Shot[], live: boolean): Record
     name: project.name,
     genre: project.genre,
     brief: project.brief,
+    storyPlan: project.storyPlan?.length ? project.storyPlan : undefined,
+    colourMatch: colourState(project),
     ...count(shots),
     scores: live ? 'included' : 'not available: the shoot is not open in Sift. Ask the photographer to open it for scores.',
     scenes: [...scenes].map(([scene, list]) => ({
@@ -218,6 +244,8 @@ async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolRes
       const { id } = await findShoot(src, args.shoot)
       return acted(await src.act({ do: 'check', projectId: id }))
     }
+    case 'photographer_taste':
+      return acted(await src.act({ do: 'taste' }))
     case 'add_note': {
       const { id } = await findShoot(src, args.shoot)
       return acted(await src.act({ do: 'journal', projectId: id, text: str(args.text, 'text').slice(0, 4000) }))
