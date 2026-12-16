@@ -21,6 +21,9 @@ import {
   type NarrativeRead,
   type ReadRequest,
   type ReadResult,
+  type CompareRequest,
+  type CompareResult,
+  type CompareMark,
   type StoryAdvice,
   type StoryRequest,
   type Usage
@@ -224,6 +227,66 @@ export async function narrativeRead(req: ReadRequest): Promise<ReadResult> {
     reads[shot.shotId] = { beat: f.beat, emotion: f.emotion, moment: Math.min(10, Math.max(0, f.moment)), gem: f.gem && !!shot.flaws, note: f.note, what: f.what, tags: f.tags.map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 5), gesture: f.gesture.trim().toLowerCase() }
   }
   return { reads, usage }
+}
+
+const CompareSchema = z.object({
+  moments: z.array(
+    z.object({
+      moment: z.number().describe('The moment number as labelled.'),
+      keep: z.string().describe('The letter of the one frame to keep from this moment.'),
+      second: z.string().describe('The letter of a second frame that is a different picture and also worth keeping, or an empty string. Leave it empty for near copies.'),
+      confidence: z.enum(['low', 'medium', 'high']).describe('How clear the choice is.'),
+      frames: z
+        .array(z.object({ frame: z.string().describe('The letter.'), note: z.string().describe('One sentence: what this frame has or lacks against the others (eyes, expression, gesture, timing, focus on the eyes).') }))
+        .describe('One entry per frame of the moment.')
+    })
+  )
+})
+
+/**
+ * The close calls: bursts where Sift's own measurements cannot separate the best frames,
+ * shown side by side at preview size (1600 px), so eyes, expression and timing can be
+ * judged the way the photographer would at 100%. A direct comparison is asked for, not a
+ * score per frame.
+ */
+export async function compareBursts(req: CompareRequest): Promise<CompareResult> {
+  const content: Anthropic.ContentBlockParam[] = [
+    {
+      type: 'text',
+      text: `${briefText(req.genre, req.brief)}${learnedText(req.context)}${req.styleNotes ? `\n\nThe feeling being culled for:\n${req.styleNotes}` : ''}`,
+      cache_control: { type: 'ephemeral' }
+    },
+    {
+      type: 'text',
+      text: `Below are ${req.bursts.length} moments. Each is a burst of near-identical frames, labelled with letters, that the culling software could not separate on its measurements. The images are large enough to judge eyes and expression.`
+    }
+  ]
+  const letter = (i: number): string => String.fromCharCode(65 + i)
+  for (const [m, burst] of req.bursts.entries()) {
+    content.push({ type: 'text', text: `Moment ${m + 1}` })
+    for (const [i, f] of burst.frames.entries()) {
+      content.push({ type: 'text', text: `Frame ${letter(i)}${f.flaws ? ` | measured: ${f.flaws}` : ''}${f.people ? ` | people: ${f.people}` : ''}` })
+      content.push(await image(req.projectId, `${safeId(f.shotId)}.jpg`))
+    }
+  }
+  content.push({
+    type: 'text',
+    text: `For each moment, choose the one frame this photographer would keep, as a picture editor comparing them side by side at full size: open, sharp eyes where they matter, the crest of the expression or gesture, nothing awkward caught mid-movement, and the frame that best serves the brief. Name a second frame only when it is a genuinely different picture worth delivering as well. Be honest about confidence: when the frames are interchangeable, say low.`
+  })
+  const { value, usage } = await ask(CompareSchema, content)
+  const marks: Record<string, Omit<CompareMark, 'at'>> = {}
+  for (const m of value.moments) {
+    const burst = req.bursts[m.moment - 1]
+    if (!burst) continue
+    const at = (l: string): number => l.trim().toUpperCase().charCodeAt(0) - 65
+    const keep = at(m.keep)
+    const second = m.second.trim() ? at(m.second) : -1
+    burst.frames.forEach((f, i) => {
+      const note = m.frames.find((x) => at(x.frame) === i)?.note
+      marks[f.shotId] = { chosen: i === keep, second: i === second && i !== keep ? true : undefined, note, confidence: m.confidence }
+    })
+  }
+  return { marks, usage }
 }
 
 const EssenceSchema = z.object({
