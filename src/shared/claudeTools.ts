@@ -122,7 +122,7 @@ CLAUDE_TOOLS.push(
   {
     name: 'set_brief',
     description:
-      "Fills in a shoot's brief from what the photographer told you, so they need not type it: a one-line summary, client, what the client asked for, the intention, mood words, references, deliverables, how many images to deliver, deadline. Only the fields given change. Ask in a sentence or two, not a form.",
+      "Fills in a shoot's brief from what the photographer told you, so they need not type it: a one-line summary, what the shoot wants and avoids (as tags), client, what the client asked for, the intention, references, deliverables, how many images to deliver, deadline. Only the fields given change. Ask in a sentence or two, not a form.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -131,7 +131,9 @@ CLAUDE_TOOLS.push(
         client: { type: 'string' },
         clientAsk: { type: 'string', description: 'What the client asked for, in their words.' },
         intention: { type: 'string', description: 'What the photographer wants the work to say.' },
-        moodWords: { type: 'string', description: 'Three to six words, comma-separated.' },
+        want: { type: 'array', items: { type: 'string' }, description: "Tags for what this shoot is after: feelings, emotions and things, e.g. ['trust', 'surrender', 'pain']. A wanted emotion counts as good even when it usually reads as negative. Replaces the shoot's list; leave out to keep the style's." },
+        avoid: { type: 'array', items: { type: 'string' }, description: "Tags for what counts against a frame, e.g. ['posed smile']. Replaces the shoot's list." },
+        moodWords: { type: 'string', description: 'Older field: prefer want. Three to six words, comma-separated.' },
         references: { type: 'string', description: 'Colour direction, references, films, photographers.' },
         deliverables: { type: 'string' },
         targetCount: { type: 'number', description: 'How many final images to deliver; 0 if undecided.' },

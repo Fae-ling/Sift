@@ -3,16 +3,19 @@ import { STORY_PLANS } from '@shared/storyPlans'
 import type { Beat, Brief as BriefType } from '@shared/types'
 import { useStore } from '../store'
 import { PageHeader } from '../components/PageHeader'
+import { TagInput } from '../components/TagInput'
+import { WantAvoid } from '../components/WantAvoid'
+import { shootTags } from '../analysis/style'
 
 const FIELDS: { key: keyof BriefType; label: string; hint: string; long?: boolean; placeholder: string }[] = [
   { key: 'client', label: 'Client', hint: 'who it is for', placeholder: 'Name, brand or publication' },
   { key: 'deadline', label: 'Delivery date', hint: '', placeholder: 'e.g. 14 December' },
   { key: 'clientAsk', label: 'What the client asked for', hint: 'in their words', long: true, placeholder: 'Bright, natural, lots of candid moments with family. Nothing too posed.' },
   { key: 'intention', label: 'What you want the work to say', hint: 'your own aim', long: true, placeholder: 'Quiet intimacy. I want it to feel like remembering, not like documentation.' },
-  { key: 'moodWords', label: 'Mood words', hint: 'three to six', placeholder: 'warm, soft, nostalgic, unhurried' },
-  { key: 'references', label: 'Colour and visual references', hint: 'films, photographers, palettes', long: true, placeholder: 'Muted greens and warm skin like Portra 400; the window light in "Carol".' },
-  { key: 'deliverables', label: 'Deliverables', hint: 'what gets handed over', placeholder: 'Online gallery, 30x30 album with 40 spreads, 10 vertical crops for social' }
+  { key: 'references', label: 'Colour and visual references', hint: 'films, photographers, palettes', long: true, placeholder: 'Muted greens and warm skin like Portra 400; the window light in "Carol".' }
 ]
+
+const DELIVERABLES = ['Online gallery', 'Album', 'Prints', 'Social crops', 'Vertical crops', 'Slideshow', 'Web images', 'Press selection']
 
 /** One field of the brief, by key. A placeholder can be given to show what the style already says. */
 function Field({ k, first, placeholder }: { k: keyof BriefType; first?: boolean; placeholder?: string }): React.JSX.Element {
@@ -30,17 +33,17 @@ function Field({ k, first, placeholder }: { k: keyof BriefType; first?: boolean;
       {f.long ? (
         <textarea id={k} rows={2} value={value} placeholder={placeholder ?? f.placeholder} onChange={(e) => set(e.target.value)} />
       ) : (
-        <input id={k} value={value} placeholder={placeholder ?? f.placeholder} onChange={(e) => set(e.target.value)} />
+        <input id={k} list={k === 'client' ? 'past-clients' : undefined} value={value} placeholder={placeholder ?? f.placeholder} onChange={(e) => set(e.target.value)} />
       )}
     </div>
   )
 }
 
 /** The optional fields, for counting how many are filled in. */
-const DETAIL_KEYS: (keyof BriefType)[] = ['client', 'deadline', 'deliverables', 'clientAsk', 'intention', 'moodWords', 'references', 'targetCount']
+const DETAIL_KEYS: (keyof BriefType)[] = ['client', 'deadline', 'deliverables', 'clientAsk', 'intention', 'references', 'targetCount']
 
 export function Brief(): React.JSX.Element {
-  const { project, update, setView, learned, chooseStyle, notifyUndo, summaries, refreshProjects } = useStore()
+  const { project, update, setView, learned, chooseStyle, notifyUndo, summaries, refreshProjects, setBrief } = useStore()
   useEffect(() => {
     if (summaries.length === 0) void refreshProjects()
   }, [])
@@ -51,6 +54,10 @@ export function Brief(): React.JSX.Element {
   const past = summaries.filter((x) => x.id !== project.id).slice(0, 30)
   const filled = DETAIL_KEYS.filter((k) => !!project.brief[k]).length
   const musts = project.storyPlan.filter((b) => b.must).length
+  const tags = shootTags(project.brief, style)
+  const ownTags = project.brief.want !== undefined || project.brief.avoid !== undefined
+  const clients = [...new Set(summaries.map((x) => x.client.trim()).filter(Boolean))]
+  const deliverables = project.brief.deliverables.split(',').map((t) => t.trim()).filter(Boolean)
 
   // Copies the brief and style of an earlier shoot; the delivery date stays, since it is this shoot's own.
   const copyFrom = async (id: string): Promise<void> => {
@@ -106,6 +113,15 @@ export function Brief(): React.JSX.Element {
           What is this shoot?<span className="hint">one line</span>
         </label>
         <input id="summary" value={project.brief.summary ?? ''} placeholder="e.g. Novák wedding, 40 finals, warm and candid" onChange={(e) => set({ summary: e.target.value })} />
+        <WantAvoid id="brief" want={tags.want} avoid={tags.avoid} onChange={setBrief} onTeach={() => setView('emotions')} />
+        <p className="field-help">
+          {ownTags ? 'These tags are for this shoot only. ' : style ? `From the style ${style.name}; a change here is for this shoot only. ` : ''}
+          {ownTags && (
+            <button className="link" onClick={() => setBrief({ want: undefined, avoid: undefined })}>
+              {style ? "Use the style's tags again" : 'Clear'}
+            </button>
+          )}
+        </p>
       </section>
 
       <details className="card form-section">
@@ -122,12 +138,21 @@ export function Brief(): React.JSX.Element {
             </label>
             <input id="target" type="number" min={0} value={project.brief.targetCount} onChange={(e) => set({ targetCount: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
           </div>
-          <Field k="deliverables" />
+          <div>
+            <label htmlFor="deliverables">
+              Deliverables<span className="hint">what gets handed over</span>
+            </label>
+            <TagInput id="deliverables" lower={false} value={deliverables} onChange={(d) => set({ deliverables: d.join(', ') })} suggestions={DELIVERABLES} placeholder="Tap or type, e.g. 30x30 album" max={8} />
+          </div>
         </div>
+        <datalist id="past-clients">
+          {clients.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
         <p className="field-help">Keep the client's ask and your own aim apart: where they differ is where the interesting choices are.</p>
         <Field k="clientAsk" />
         <Field k="intention" placeholder={style?.feeling ? `From the style: ${style.feeling}` : undefined} />
-        <Field k="moodWords" placeholder={style?.tags.length ? `From the style: ${style.tags.join(', ')}` : undefined} />
         <Field k="references" />
       </details>
 

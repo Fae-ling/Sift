@@ -237,6 +237,10 @@ async function run(src: ClaudeSource, name: string, args: Args): Promise<ToolRes
       const brief: Partial<Brief> = {}
       for (const key of BRIEF_TEXT) if (typeof args[key] === 'string') brief[key] = (args[key] as string).trim().slice(0, 2000)
       if (typeof args.targetCount === 'number' && args.targetCount >= 0) brief.targetCount = Math.round(args.targetCount)
+      for (const key of ['want', 'avoid'] as const) {
+        const list = args[key]
+        if (Array.isArray(list)) brief[key] = [...new Set(list.filter((t): t is string => typeof t === 'string').map((t) => t.trim().toLowerCase().slice(0, 60)).filter(Boolean))].slice(0, 30)
+      }
       if (!Object.keys(brief).length) throw new ToolError('Give at least one field of the brief.')
       return acted(await src.act({ do: 'brief', projectId: id, brief }))
     }

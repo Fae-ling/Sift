@@ -4,6 +4,7 @@ import {
   IMAGE_EXTENSIONS,
   styleCacheId,
   type Analysis,
+  type Brief,
   type ClaudeAction,
   type ClaudeAsk,
   type Estimate,
@@ -30,7 +31,7 @@ import { scoreAndSuggest, tasteOf, triage, type ScoreOptions, type TriageKind } 
 export { triage, type TriageKind }
 import { addSamples, addToHouseLook, emptyTraining, limitsFrom, TRAINING_VERSION, type Training, type TrainingEvent } from './analysis/training'
 import { emptyEmotions, EMOTION_VERSION, dismissPointer, forgetEmotion, namePointer, notice, readEmotion, teach as teachFace, toCues, centroid, type EmotionStore } from './analysis/emotion'
-import { buildProfile, emotionLifts, emotionWeights, feelOf, mergeLifts, mergeProfiles, newStyle, profileFacts, STARTER_STYLES, styleNotes, upgradeStyle } from './analysis/style'
+import { buildProfile, emotionLifts, emotionWeights, feelOf, shootTags, withTags, mergeLifts, mergeProfiles, newStyle, profileFacts, STARTER_STYLES, styleNotes, upgradeStyle } from './analysis/style'
 import type { StyleProfile } from '@shared/types'
 import { emptyGestures, forgetGesture, GESTURE_VERSION, gestureCentroid, readGesture, teachGesture, type GestureStore } from './analysis/gesture'
 import { absorb, addNote, briefing, cleanTag, emptyKnowledge, emptyReasons, KNOWLEDGE_VERSION, learnTags, mergedLedger, READ_WEIGHT, reasonConcepts, sceneVector, tagDirections, vocabulary, withoutExcluded, type Knowledge, type Note, type ProjectLedger } from './analysis/knowledge'
@@ -293,6 +294,8 @@ interface State {
   distil(styleId: string): Promise<void>
   removeStyle(styleId: string): Promise<void>
   chooseStyle(styleId: string | null): void
+  /** Changes the brief; a change to its Want or Avoid tags re-scores the shoot. */
+  setBrief(patch: Partial<Brief>): void
   readShoot(): Promise<void>
   cancelRead(): void
   loadSettings(): Promise<void>
@@ -329,8 +332,10 @@ interface Without {
 }
 
 /** Everything the scoring needs to know about a project, including its culling profile. */
-function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan' | 'people'>, learned: Learned, without?: Without): ScoreOptions {
+function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan' | 'people'> & { brief?: Project['brief'] }, learned: Learned, without?: Without): ScoreOptions {
   const active = learned.styles.filter((s) => p.styleIds.includes(s.id))
+  // The shoot's own Want and Avoid tags stand in for the style's.
+  const tags = shootTags(p.brief, active[0])
   const taste = without ? without.taste : currentTaste
   return {
     gestures: { store: currentGestures, centroids: gestureCentroids() },
@@ -339,12 +344,12 @@ function scoring(p: Pick<Project, 'genre' | 'balance' | 'styleIds' | 'storyPlan'
     forgive: forgiveNow(),
     ledger: ledgerFor(p.styleIds[0] ?? '', without?.projectId),
     people: p.people,
-    emotions: { store: currentEmotions, weights: emotionWeights(active[0]) },
+    emotions: { store: currentEmotions, weights: active[0] ? emotionWeights({ ...active[0], tags: tags.want, avoid: tags.avoid }) : withTags({}, tags) },
     must: new Set(p.storyPlan.filter((c) => c.must).map((c) => c.name)),
     genre: p.genre,
     balance: p.balance,
     style: mergeProfiles(active.flatMap((s) => (s.profile ? [s.profile] : []))),
-    feel: active.length ? feelOf(active.flatMap((s) => s.tags)) : undefined,
+    feel: active.length || tags.want.length ? feelOf(tags.want) : undefined,
     learned: taste ? { model: taste.model, trust: taste.trust } : undefined,
     limits: limitsFrom(useStore.getState().training)
   }
@@ -711,8 +716,10 @@ async function claudeAct(get: Get, action: ClaudeAction): Promise<unknown> {
     case 'journal': {
       const change = (p: Project): Project =>
         action.do === 'brief' ? { ...p, brief: { ...p.brief, ...action.brief } } : { ...p, journal: [...(p.journal ?? []), { at: Date.now(), text: action.text }].slice(-50) }
-      if (get().project?.id === action.projectId) get().update(change)
-      else await window.studio.projects.save(change(await window.studio.projects.load(action.projectId)), false)
+      if (get().project?.id === action.projectId) {
+        get().update(change)
+        if (action.do === 'brief' && (action.brief.want || action.brief.avoid)) rescore(get)
+      } else await window.studio.projects.save(change(await window.studio.projects.load(action.projectId)), false)
       return action.do === 'brief' ? { saved: true, brief: change(await shootFor(get, action.projectId)).brief } : { saved: true }
     }
     case 'check':
@@ -1245,6 +1252,11 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Choosing a style sets what the cull looks for: its chapters, its balance, the emotions it values.
+  setBrief: (patch) => {
+    get().update((p) => ({ ...p, brief: { ...p.brief, ...patch } }))
+    if ('want' in patch || 'avoid' in patch) rescore(get)
+  },
+
   chooseStyle: (styleId) =>
     get().update((p) => {
       const style = get().learned.styles.find((x) => x.id === styleId)

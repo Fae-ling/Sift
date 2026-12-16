@@ -5,6 +5,10 @@ export type Genre = 'portrait' | 'wedding' | 'event' | 'fashion' | 'other'
 export interface Brief {
   /** The shoot in one line, e.g. "Novák wedding, 40 finals, warm and candid". Often the only thing filled in. */
   summary?: string
+  /** Feelings and things this shoot is after, as tags. Unset: the style's. A wanted tag counts as good even when it looks like a negative emotion (pain, sadness). */
+  want?: string[]
+  /** What counts against a frame in this shoot, as tags. Unset: the style's. */
+  avoid?: string[]
   client: string
   /** What the client asked for, in their words. */
   clientAsk: string
@@ -202,8 +206,10 @@ export interface StyleSource {
 export interface Style {
   id: string
   name: string
-  /** Atmosphere words, e.g. "intimate", "joyful", "editorial". They steer the cull. */
+  /** What this style is after, as tags: atmosphere words and emotions, e.g. "intimate", "trust", "pain". They steer the cull. */
   tags: string[]
+  /** What works against a picture in this style, as tags, e.g. "posed smile". */
+  avoid?: string[]
   /** The feeling in a sentence or two, in the photographer's words. */
   feeling: string
   /** The broad kind of work it belongs to, which sets sensible starting weights. */
