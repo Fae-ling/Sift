@@ -347,6 +347,21 @@ let cancelRead = false
 /** True when measurements changed since the last save, so the large analysis file must be rewritten too. */
 let analysisDirty = false
 
+/** Counts import runs, so a run that was stopped can never mark a later one as finished. */
+let ingestRun = 0
+
+/**
+ * Stops the import that is running, if any. Leaving or switching projects calls this:
+ * without it the import stopped quietly but still showed "Analysing", forever, and
+ * blocked the next import. Frames not yet measured stay so, and are picked up again
+ * when the project is opened.
+ */
+function stopIngest(get: () => State, set: (p: Partial<State>) => void): void {
+  cancelRequested = true
+  ingestRun++
+  if (get().ingest.running) set({ ingest: { ...get().ingest, running: false } })
+}
+
 function scheduleSave(project: Project): void {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
@@ -1028,9 +1043,14 @@ export const useStore = create<State>((set, get) => ({
     if (loaded.balance === undefined) project.shots = scoreAndSuggest(project.shots, scoring(project, get().learned))
     const has = project.shots.length > 0
     // Open on the frames the cull would keep; everything else is one click away.
+    // An import still going in the project open before belongs to it, not to this one.
+    stopIngest(get, set)
     set({ project, view: has ? 'cull' : 'brief', selectedId: null, filter: has ? 'suggested' : 'all', chapter: null, undoStack: [], redoStack: [], peopleUndo: [], relook: null, marked: [], asking: null })
     // Score the project with the taste model as it stands, tuned to this kind of shoot.
     get().relearn()
+    // An import stopped by leaving the project carries on where it was. If the folder
+    // is not there (a card taken out), nothing happens; Import offers to resume later.
+    if (project.folder && project.shots.some((s) => !s.analysis && !s.error)) void get().importFolder(project.folder).catch(() => {})
   },
 
   closeProject: () => {
@@ -1039,7 +1059,10 @@ export const useStore = create<State>((set, get) => ({
     if (project) {
       // Everything decided in this project is learned from before it closes.
       get().relearn()
-      void window.studio.projects.save(get().project!).then(get().refreshProjects)
+      // Frames measured since the last save are written too, or they would be measured again.
+      const dirty = analysisDirty
+      analysisDirty = false
+      void window.studio.projects.save(get().project!, dirty).then(get().refreshProjects)
       // Carry what this project's decisions showed into the next project of the same kind.
       const fitted = tasteOf(project.shots).fittedBalance
       if (fitted !== null) {
@@ -1051,7 +1074,7 @@ export const useStore = create<State>((set, get) => ({
         void window.studio.learned.save(updated)
       }
     }
-    cancelRequested = true
+    stopIngest(get, set)
     cancelRead = true
     set({ project: null, view: 'projects', selectedId: null, reading: { running: false, done: 0, total: 0 }, comparing: { running: false, done: 0, total: 0 } })
   },
@@ -1173,6 +1196,8 @@ export const useStore = create<State>((set, get) => ({
     const start = get().project
     if (!start || get().ingest.running) return
     const files = await window.studio.scan(folder)
+    // The project may have been left, or an import started, while the folder was read.
+    if (get().project?.id !== start.id || get().ingest.running) return
     if (files.length === 0) {
       throw new Error(
         `No photos found in ${folder} or its subfolders. Sift reads ${IMAGE_EXTENSIONS.map((e) => '.' + e.toUpperCase()).join(', ')}.`
@@ -1186,13 +1211,14 @@ export const useStore = create<State>((set, get) => ({
 
     const todo = get().project!.shots.filter((s) => !s.analysis)
     cancelRequested = false
+    const run = ++ingestRun
     set({ ingest: { running: true, done: 0, total: todo.length, failed: 0, startedAt: Date.now() } })
     const projectId = start.id
 
     let next = 0
     let sinceRegroup = 0
     const worker = async (): Promise<void> => {
-      while (next < todo.length && !cancelRequested && get().project?.id === projectId) {
+      while (next < todo.length && !cancelRequested && run === ingestRun && get().project?.id === projectId) {
         const shot = todo[next++]
         // Only the measured fields are written back, so a decision made meanwhile survives.
         let result: Partial<Shot>
@@ -1226,8 +1252,13 @@ export const useStore = create<State>((set, get) => ({
       }
     }
     // The pixel work shares one thread; a few parallel workers keep ExifTool busy meanwhile.
-    await Promise.all([worker(), worker(), worker()])
-    if (get().project?.id === projectId) {
+    try {
+      await Promise.all([worker(), worker(), worker()])
+    } finally {
+      // However the run ended, it no longer shows as running, unless a newer run has started.
+      if (run === ingestRun && get().ingest.running) set({ ingest: { ...get().ingest, running: false } })
+    }
+    if (run === ingestRun && get().project?.id === projectId) {
       get().regroup()
       set((s) => ({ ingest: { ...s.ingest, running: false }, selectedId: s.selectedId ?? s.project?.shots[0]?.id ?? null }))
       void window.studio.data.save('emotions', get().emotions)
@@ -1735,7 +1766,7 @@ export const useStore = create<State>((set, get) => ({
     get().relearn()
     clearTimeout(saveTimer)
     await window.studio.projects.save(get().project!, true)
-    cancelRequested = true
+    stopIngest(get, set)
     set({ project: null, selectedId: null, marked: [], asking: null })
     await get().refreshProjects()
   },
