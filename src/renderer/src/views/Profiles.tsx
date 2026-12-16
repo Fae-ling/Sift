@@ -6,6 +6,8 @@ import { thumbUrl } from '../analysis/pipeline'
 import { emotionLifts, emotionWeights, profileFacts } from '../analysis/style'
 import { estimateCost, formatCost } from '../components/AiCost'
 import { PageHeader } from '../components/PageHeader'
+import { TagInput } from '../components/TagInput'
+import { WantAvoid } from '../components/WantAvoid'
 import { useStore } from '../store'
 
 const FAMILIES: { id: Genre; label: string }[] = [
@@ -15,8 +17,9 @@ const FAMILIES: { id: Genre; label: string }[] = [
   { id: 'fashion', label: 'Fashion, editorial, product' },
   { id: 'other', label: 'Something else' }
 ]
-const lines = (text: string): string[] => text.split('\n').map((t) => t.trim()).filter(Boolean)
-const splitTags = (text: string): string[] => text.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+/** Markers offered for Look for and Forgive. */
+const LOOK_FOR = ['Eye contact', 'Hands', 'Touch', 'A glance between people', 'Breath and release', 'Texture and detail', 'Silhouette', 'Peak of the action', 'Quiet in-between moments']
+const FORGIVE = ['Motion blur', 'Soft focus', 'Grain', 'Closed eyes', 'Blown highlights', 'Crooked horizon', 'Cut-off limbs', 'Mixed light']
 
 export function Profiles(): React.JSX.Element {
   const { learned, learning, project, createProfile } = useStore()
@@ -137,7 +140,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 function StyleEditor({ style }: { style: Style }): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('overview')
-  const { project, settings, learning, emotions, taste, editProfile, addGallery, rememberPicks, distil, removeStyle, chooseStyle, notify, notifyUndo } = useStore()
+  const { project, settings, learning, emotions, taste, editProfile, addGallery, rememberPicks, distil, removeStyle, chooseStyle, notify, notifyUndo, setView } = useStore()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [proposal, setProposal] = useState<StyleProposal | null>(null)
@@ -275,13 +278,8 @@ function StyleEditor({ style }: { style: Style }): React.JSX.Element {
               <label htmlFor={`n-${style.id}`} style={{ marginTop: 0 }}>Name</label>
               <input id={`n-${style.id}`} defaultValue={style.name} onBlur={(ev) => ev.target.value.trim() && edit({ name: ev.target.value.trim() })} />
             </div>
-            <div>
-              <label htmlFor={`t-${style.id}`} style={{ marginTop: 0 }}>
-                Atmosphere<span className="hint">comma separated</span>
-              </label>
-              <input id={`t-${style.id}`} key={style.tags.join()} defaultValue={style.tags.join(', ')} onBlur={(ev) => edit({ tags: splitTags(ev.target.value) })} />
-            </div>
           </div>
+          <WantAvoid id={`t-${style.id}`} want={style.tags} avoid={style.avoid ?? []} onChange={(x) => edit({ ...(x.want ? { tags: x.want } : {}), ...(x.avoid ? { avoid: x.avoid } : {}) })} onTeach={() => setView('emotions')} />
           <label htmlFor={`f-${style.id}`}>What these pictures are for</label>
           <textarea id={`f-${style.id}`} key={style.feeling} rows={2} defaultValue={style.feeling} onBlur={(ev) => edit({ feeling: ev.target.value })} />
           <label htmlFor={`b-${style.id}`}>
@@ -347,7 +345,8 @@ function StyleEditor({ style }: { style: Style }): React.JSX.Element {
         <div role="tabpanel">
           <p className="muted small">
             How much this style values each emotion: right is what the picture is for, left works against it, middle is
-            no opinion. An arrow shows where your own decisions in this style have moved it.
+            no opinion. An arrow shows where your own decisions in this style have moved it. Tags under Want and Avoid
+            on the Overview already set the emotions they name; use these to fine-tune the rest.
           </p>
           <div className="emo-grid">
             {names.map((n) => {
@@ -372,15 +371,15 @@ function StyleEditor({ style }: { style: Style }): React.JSX.Element {
         <div role="tabpanel" className="grid-2">
           <div>
             <label htmlFor={`l-${style.id}`} style={{ marginTop: 0 }}>
-              Look for<span className="hint">one per line</span>
+              Look for<span className="hint">tap or type</span>
             </label>
-            <textarea id={`l-${style.id}`} key={style.lookFor.join()} rows={8} defaultValue={style.lookFor.join('\n')} onBlur={(ev) => edit({ lookFor: lines(ev.target.value) })} />
+            <TagInput id={`l-${style.id}`} lower={false} value={style.lookFor} onChange={(lookFor) => edit({ lookFor })} suggestions={LOOK_FOR} placeholder="Tap or type, e.g. hands in the rope" max={8} />
           </div>
           <div>
             <label htmlFor={`g-${style.id}`} style={{ marginTop: 0 }}>
               Forgive<span className="hint">flaws that do not matter here</span>
             </label>
-            <textarea id={`g-${style.id}`} key={style.forgive.join()} rows={8} defaultValue={style.forgive.join('\n')} onBlur={(ev) => edit({ forgive: lines(ev.target.value) })} />
+            <TagInput id={`g-${style.id}`} lower={false} value={style.forgive} onChange={(forgive) => edit({ forgive })} suggestions={FORGIVE} placeholder="Tap or type, e.g. motion blur" max={8} />
           </div>
           <p className="field-help" style={{ gridColumn: '1 / -1' }}>Claude reads these when it culls in this style.</p>
         </div>

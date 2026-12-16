@@ -3,7 +3,7 @@ import type { Analysis, Shot } from '@shared/types'
 import { CUES, emptyEmotions, forgetEmotion, namePointer, notice, readEmotion, SHAPES, signature, teach, toCues, type Cue } from '../src/renderer/src/analysis/emotion'
 import { groupShots } from '../src/renderer/src/analysis/grouping'
 import { scoreAndSuggest, triage, type ScoreOptions } from '../src/renderer/src/analysis/scoring'
-import { emotionLifts, emotionWeights, mergeLifts, newStyle, STARTER_STYLES } from '../src/renderer/src/analysis/style'
+import { emotionLifts, emotionWeights, mergeLifts, newStyle, shootTags, STARTER_STYLES } from '../src/renderer/src/analysis/style'
 
 /** A face's stored measurements from named shapes (0..1). */
 const shapes = (set: Record<string, number>): number[] => SHAPES.map((n) => Math.round(100 * (set[n] ?? 0)))
@@ -179,5 +179,21 @@ describe('a style learns which emotions its photographer keeps', () => {
     const style = { ...newStyle('id', 'x', 'event'), emotionLift: mergeLifts(mergeLifts(undefined, lifts), lifts) }
     expect(style.emotionLift.fury.n).toBe(40)
     expect(emotionWeights(style).fury).toBeGreaterThan(emotionWeights(newStyle('id', 'x', 'event')).fury)
+  })
+})
+
+describe('Want and Avoid tags', () => {
+  it('values a wanted emotion even where the family counts it against the picture', () => {
+    const style = { ...newStyle('s', 'Shibari', 'event', '', ['sadness', 'trust']), avoid: ['joy'] }
+    const w = emotionWeights(style)
+    expect(w.sadness).toBeGreaterThanOrEqual(0.9)
+    expect(w.joy).toBeLessThanOrEqual(-0.6)
+  })
+
+  it("takes the brief's own tags over the style's, and the style's (with old mood words) otherwise", () => {
+    const style = { ...newStyle('s', 'Shibari', 'portrait', '', ['trust']), avoid: ['posed smile'] }
+    const brief = { summary: '', client: '', clientAsk: '', intention: '', moodWords: 'Calm, trust', references: '', deliverables: '', targetCount: 0, deadline: '' }
+    expect(shootTags(brief, style)).toEqual({ want: ['trust', 'calm'], avoid: ['posed smile'] })
+    expect(shootTags({ ...brief, want: ['pain'], avoid: [] }, style)).toEqual({ want: ['pain'], avoid: [] })
   })
 })

@@ -1,5 +1,5 @@
 import { DEFAULT_BALANCE, STORY_PLANS } from '@shared/storyPlans'
-import type { Analysis, Shot, ShotType, Style, StyleProfile } from '@shared/types'
+import type { Analysis, Brief, Shot, ShotType, Style, StyleProfile } from '@shared/types'
 import { DEFAULT_EMOTION_VALUE, FAMILY_EMOTIONS } from './emotion'
 import { BLINK_LIMIT, readMoment, type Moment } from './scoring'
 
@@ -232,11 +232,50 @@ export function upgradeStyle(s: Style): Style {
 /** How much the style values each emotion: what was declared, moved by what the photographer's decisions showed. */
 export function emotionWeights(style: Style | undefined): Record<string, number> {
   if (!style) return {}
-  const out: Record<string, number> = { ...(FAMILY_EMOTIONS[style.family] ?? {}), ...style.emotions }
+  const out: Record<string, number> = withTags({ ...(FAMILY_EMOTIONS[style.family] ?? {}), ...style.emotions }, { want: cleanTags(style.tags), avoid: cleanTags(style.avoid ?? []) })
   for (const [name, lift] of Object.entries(style.emotionLift ?? {})) {
     if (lift.n < 8) continue
     out[name] = Math.max(-1, Math.min(1, (out[name] ?? DEFAULT_EMOTION_VALUE) + 0.5 * lift.w))
   }
+  return out
+}
+
+/** A wanted emotion counts at least this much; an avoided one at most this. */
+export const WANTED_EMOTION = 0.9
+export const AVOIDED_EMOTION = -0.6
+
+/** Tags as typed: trimmed, lower case, each once. */
+export const cleanTags = (tags: string[]): string[] => [...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean))]
+
+/** Comma-separated words as tags. */
+export const splitTags = (text: string | undefined): string[] => cleanTags((text ?? '').split(','))
+
+/**
+ * What a shoot is after and what works against it. The brief's own tags win; otherwise the style's,
+ * with any mood words an older brief still holds.
+ */
+export function shootTags(brief: Brief | undefined, style: Style | undefined): { want: string[]; avoid: string[] } {
+  return {
+    want: brief?.want ?? cleanTags([...(style?.tags ?? []), ...splitTags(brief?.moodWords)]),
+    avoid: brief?.avoid ?? cleanTags(style?.avoid ?? [])
+  }
+}
+
+/** Words often wanted or avoided, offered beside the emotions Sift knows and the tags other styles use. */
+const COMMON_WANT = ['intimate', 'trust', 'connection', 'tenderness', 'vulnerability', 'surrender', 'tension', 'strength', 'release', 'calm', 'joyful', 'candid', 'documentary', 'cinematic', 'moody', 'playful', 'raw', 'detail']
+const COMMON_AVOID = ['posed smile', 'stiff pose', 'looking at camera', 'clutter', 'harsh light', 'awkward hands', 'half-closed eyes', 'laughter']
+
+/** Tags to offer for Want or Avoid: the emotions Sift reads first, then common words, then what other styles use. */
+export function tagSuggestions(kind: 'want' | 'avoid', emotionNames: string[], styles: Style[]): string[] {
+  const used = styles.flatMap((s) => (kind === 'want' ? s.tags : (s.avoid ?? [])))
+  return cleanTags(kind === 'want' ? [...COMMON_WANT.slice(0, 4), ...emotionNames, ...COMMON_WANT, ...used] : [...COMMON_AVOID, ...used, ...emotionNames])
+}
+
+/** Emotion weights with the wanted and avoided tags applied: a wanted emotion is valued even if it usually reads as negative. */
+export function withTags(weights: Record<string, number>, tags: { want: string[]; avoid: string[] }): Record<string, number> {
+  const out = { ...weights }
+  for (const t of tags.want) out[t] = Math.max(out[t] ?? DEFAULT_EMOTION_VALUE, WANTED_EMOTION)
+  for (const t of tags.avoid) out[t] = Math.min(out[t] ?? DEFAULT_EMOTION_VALUE, AVOIDED_EMOTION)
   return out
 }
 
@@ -279,7 +318,8 @@ export function styleNotes(styles: Style[]): string {
   return styles
     .map((s) => {
       const lines = [
-        s.tags.length ? `Atmosphere: ${s.tags.join(', ')}.` : '',
+        s.tags.length ? `Wanted (count these as good, even when they look like negative emotions): ${s.tags.join(', ')}.` : '',
+        s.avoid?.length ? `Avoided (count against a frame): ${s.avoid.join(', ')}.` : '',
         s.feeling,
         s.lookFor?.length ? `Look for: ${s.lookFor.join('; ')}.` : '',
         s.forgive?.length ? `Forgive: ${s.forgive.join('; ')}.` : '',

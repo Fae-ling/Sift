@@ -52,6 +52,8 @@ const briefText = (genre: Genre, b: Brief): string =>
   [
     `Genre: ${genre}`,
     ...(b.summary?.trim() ? [`The shoot in a line: ${b.summary.trim()}`] : []),
+    ...(b.want?.length ? [`Wanted in this shoot (count as good, even when they look like negative emotions such as pain or sadness): ${b.want.join(', ')}`] : []),
+    ...(b.avoid?.length ? [`Avoided in this shoot (count against a frame): ${b.avoid.join(', ')}`] : []),
     `Client: ${b.client || 'not given'}`,
     `Client asked for: ${b.clientAsk || 'not given'}`,
     `Photographer's intention: ${b.intention || 'not given'}`,
@@ -295,7 +297,7 @@ export async function nameFaces(req: NameFacesRequest): Promise<NameFacesResult>
 
 const StyleSchema = z.object({
   feeling: z.string().describe('Two sentences: what pictures in this style are for and what they should feel like.'),
-  tags: z.array(z.string()).describe('Three to six atmosphere words.'),
+  tags: z.array(z.string()).describe('Three to six tags for what this style is after: atmosphere words and emotions, including ones that look negative but are wanted here.'),
   chapters: z
     .array(z.object({ name: z.string(), look: z.string().describe('What makes a frame from this chapter worth keeping.'), must: z.boolean().describe('True if a shoot in this style must not come back without it.') }))
     .describe('Five to nine chapters a shoot in this style contains, in the order they usually happen.'),
