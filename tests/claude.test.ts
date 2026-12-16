@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { applyMarks, CLAUDE_TOOLS } from '../src/shared/claudeTools'
 import { callTool, type ClaudeSource } from '../src/main/claudeTools'
 import { handle } from '../src/mcp/protocol'
-import type { ClaudeMarkInput, Project, Shot } from '../src/shared/types'
+import type { ClaudeAction, ClaudeMarkInput, Project, Shot } from '../src/shared/types'
 
 const shot = (id: string, patch: Partial<Shot> = {}): Shot => ({ id, path: `C:/shoot/${id}.CR3`, name: `${id}.CR3`, time: 1_700_000_000_000 + Number(id.slice(1)) * 1000, width: 6000, height: 4000, decision: null, rating: 0, ...patch })
 
-function fake(shots: Shot[], live: Shot[] | null = null): ClaudeSource & { project: Project; proposed: ClaudeMarkInput[][] } {
+function fake(shots: Shot[], live: Shot[] | null = null, answer: unknown = { ok: true }): ClaudeSource & { project: Project; proposed: ClaudeMarkInput[][]; actions: ClaudeAction[] } {
   const project = { id: 'p1', name: 'Novak wedding', genre: 'wedding', brief: { client: 'Novak' }, shots, updatedAt: 1 } as unknown as Project
   const src = {
     project,
     proposed: [] as ClaudeMarkInput[][],
+    actions: [] as ClaudeAction[],
+    act: async (a: ClaudeAction) => (src.actions.push(a), answer),
     listProjects: async () => [{ id: 'p1', name: 'Novak wedding', genre: 'wedding', client: 'Novak', updatedAt: 1, shotCount: shots.length, pickCount: 0 }] as never,
     loadProject: async () => src.project,
     liveShots: async () => live,
@@ -65,6 +67,22 @@ describe('Claude tools', () => {
     expect((await callTool(src, 'propose', { shoot: 'p1', marks: [{ frame: 'f9', decision: 'pick' }] })).isError).toBe(true)
     expect((await callTool(src, 'propose', { shoot: 'p1', marks: [{ frame: 'f1', decision: 'keep' }] })).isError).toBe(true)
     expect(src.proposed).toHaveLength(1)
+  })
+})
+
+describe('Claude starting work', () => {
+  const shots = [shot('f1')]
+  it('passes the shoot it found to the window', async () => {
+    const src = fake(shots)
+    await callTool(src, 'reestimate', { shoot: 'novak' })
+    await callTool(src, 'import_folder', { folder: 'D:/Shoots/Novak', shoot: 'p1', style: ' Wedding ' })
+    expect(src.actions).toEqual([{ do: 'reestimate', projectId: 'p1' }, { do: 'import', folder: 'D:/Shoots/Novak', projectId: 'p1', name: undefined, style: 'Wedding' }])
+  })
+  it("turns the window's refusal, or its silence, into an error", async () => {
+    const r = await callTool(fake(shots, null, { error: 'An import is running in Sift.' }), 'open_shoot', { shoot: 'p1' })
+    expect(r).toMatchObject({ isError: true, content: [{ text: 'An import is running in Sift.' }] })
+    expect((await callTool(fake(shots, null, null), 'progress')).isError).toBe(true)
+    expect((await callTool(fake(shots), 'import_folder', {})).isError).toBe(true)
   })
 })
 

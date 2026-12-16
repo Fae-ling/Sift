@@ -49,7 +49,7 @@ brightness evened out, a sample scene first, undo per run). Next, in order:
   picks matches what the photographer actually delivers.
 - **Checking whether Capture One** reads the sidecars' ratings and develop settings.
 - Built: **Claude can use Sift** (an MCP connection; Claude proposes, the photographer decides).
-  Next: let Claude start a re-score or an import, and use it for the walk-away run.
+  Claude can also open shoots, import folders and re-estimate. Next: the walk-away run on top.
 
 
 ### Calibration on real shoots

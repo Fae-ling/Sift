@@ -117,7 +117,7 @@ function Toast(): React.JSX.Element {
 
 /** Answers Claude's questions about the open shoot (only the studio window does). */
 function useClaudeAnswers(): void {
-  useEffect(() => window.studio.claude.onAsk((ask) => void window.studio.claude.answer(ask.id, useStore.getState().answerClaude(ask))), [])
+  useEffect(() => window.studio.claude.onAsk((ask) => void Promise.resolve(useStore.getState().answerClaude(ask)).then((value) => window.studio.claude.answer(ask.id, value))), [])
 }
 
 function StudioApp(): React.JSX.Element {

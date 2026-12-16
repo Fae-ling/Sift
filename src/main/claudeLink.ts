@@ -29,12 +29,12 @@ ipcMain.handle('claude:answer', (_e, id: number, value: unknown) => {
 
 type AskBody = ClaudeAsk extends infer A ? (A extends ClaudeAsk ? Omit<A, 'id'> : never) : never
 
-function ask<T>(studio: () => BrowserWindow | null, body: AskBody): Promise<T | null> {
+function ask<T>(studio: () => BrowserWindow | null, body: AskBody, waitMs = 15_000): Promise<T | null> {
   const win = studio()
   if (!win || win.isDestroyed()) return Promise.resolve(null)
   const id = ++asked
   return new Promise((resolve) => {
-    const timer = setTimeout(() => (waiting.delete(id), resolve(null)), 15_000)
+    const timer = setTimeout(() => (waiting.delete(id), resolve(null)), waitMs)
     waiting.set(id, (v) => (clearTimeout(timer), resolve(v as T | null)))
     win.webContents.send('claude:ask', { id, ...body })
   })
@@ -57,6 +57,8 @@ function source(studio: () => BrowserWindow | null, changed: (name: string) => v
       const scale = Math.min(1, LARGE / Math.max(width, height))
       return (scale < 1 ? img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }) : img).toJPEG(85)
     },
+    // Opening a large shoot scores it again, which can take a while.
+    act: (action) => ask<unknown>(studio, { kind: 'act', action }, 120_000),
     propose: async (projectId, marks: ClaudeMarkInput[]) => {
       // The open shoot changes in the window, so the photographer's own unsaved work is never overwritten.
       const live = await ask<number>(studio, { kind: 'mark', projectId, marks })
